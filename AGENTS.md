@@ -1,0 +1,2 @@
+# Little Blacksmith
+Follow https://github.com/Slavs109/android-build-tools/blob/main/AGENTS.md and docs/ai-game-development.md in that shared repository. Free-first, no additional paid services. Godot 4, landscape Android, offline. Preserve signing and saves. Require rendered gameplay review, game-specific regression tests, emulator install and launch, verified signed APK before release. Never report unexecuted tests as passed.
