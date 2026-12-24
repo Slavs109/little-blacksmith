@@ -10,9 +10,9 @@ var inventory: Dictionary = {}
 
 func recipes() -> Array:
 	var result: Array = []
-	for i in range(5):
-		for j in range(5):
-			result.append({"id": i * 5 + j, "name": MATERIALS[i] + " " + WEAPONS[j], "cost": 15 + i * 15 + j * 5, "level": i + 1})
+	for i in range(8):
+		for j in range(5 if i == 0 else (2 if i == 7 else 3)):
+			result.append({"id": result.size(), "name": MATERIALS[i] + " " + WEAPONS[j], "cost": 15 + i * 15 + j * 5, "level": i + 1})
 	return result
 
 func level() -> int:
