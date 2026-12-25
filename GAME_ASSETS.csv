@@ -1,0 +1,7 @@
+asset_path,source_url,author,license,license_url,attribution,modifications
+app/src/main/res/font/cinzel.ttf,https://github.com/google/fonts/tree/main/ofl/cinzel,Natanael Gama,OFL-1.1,https://scripts.sil.org/OFL,Cinzel by Natanael Gama,Bundled variable/static TTF for Android
+app/src/main/res/font/source_serif.ttf,https://github.com/adobe-fonts/source-serif,Adobe,OFL-1.1,https://scripts.sil.org/OFL,Source Serif 4 by Adobe,Bundled Regular TTF
+app/src/main/res/drawable/ic_launcher.xml,original,Crownfall project,original,,"Original vector crown mark",Drawn as Android vector
+app/src/main/java/com/slavs109/littleblacksmith/ui/KingdomCanvas.kt,original,Crownfall project,original,,"Original Compose Canvas diorama",Seasonal sky, buildings, weather
+app/src/main/java/com/slavs109/littleblacksmith/ui/BattleCanvas.kt,original,Crownfall project,original,,"Original Compose Canvas battlefield",Unit glyphs and strength bars
+app/src/main/java/com/slavs109/littleblacksmith/audio/ProceduralAudio.kt,original,Crownfall project,original,,"Original runtime synthesis",Sine/noise SFX and drone ambience; no third-party WAVs

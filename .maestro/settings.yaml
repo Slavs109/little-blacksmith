@@ -1,0 +1,14 @@
+appId: com.slavs109.littleblacksmith
+name: Settings toggles
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "CROWNFALL"
+    timeout: 90000
+- tapOn: "Settings"
+- assertVisible: "Reduced Motion"
+- tapOn: "Reduced Motion"
+- takeScreenshot: 05-settings
+- tapOn: "Close Settings"
+- assertVisible: "CROWNFALL"

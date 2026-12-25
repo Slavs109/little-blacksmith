@@ -1,5 +1,32 @@
-# Little Blacksmith
-Follow https://github.com/Slavs109/android-build-tools/blob/main/AGENTS.md and docs/ai-game-development.md in that shared repository. Free-first, no additional paid services. Godot 4, landscape Android, offline. Preserve signing and saves. Require rendered gameplay review, game-specific regression tests, emulator install and launch, verified signed APK before release. Never report unexecuted tests as passed.
+# Android development standard
 
-## Project-specific user exception
-Skip Android emulator and emulator-dependent Maestro tests for this project. Retain headless gameplay tests, desktop rendered review, Android export, signature and checksum checks. Label APK as not device-tested until physical testing occurs. No other quality gate is waived.
+For every app change, inspect the existing architecture and build configuration. Preserve application ID, signing identity, user data and existing functionality. Prefer small changes and stable UI identifiers. Use Android architecture guidance: https://developer.android.com/topic/architecture/recommendations.
+
+## Required release process
+Use the reusable android-apk.yml workflow. Run unit tests and Android lint. Configure Detekt and ktlint for Kotlin projects where compatible; add their tasks to quality-tasks. Set require-maestro: true for production callers and maintain app-specific flows in .maestro. Test new features, regression cases, navigation, invalid inputs and persistence. Review emulator screenshots and UI hierarchy; compare against approved baselines using Paparazzi or Roborazzi when configured. Do not claim visual review happened unless actually performed.
+
+Review manifest permissions, APK size, signing certificate, memory and rendering reports. Use LeakCanary in debug builds, Chucker only in debug builds with sensitive data redacted, Macrobenchmark for performance-sensitive apps, and MobSF for deeper security review when available. Configure Renovate with reviewed dependency updates, not unconditional auto-merge. Use JADX for APK inspection when needed. Consider R8 and baseline profiles; verify behavior after optimization.
+
+On failure inspect logs, reproduce, fix root cause, add regression coverage and rerun. Never bypass a failed gate to publish. After three failed attempts, report the blocker and switch to a materially different diagnostic or repair strategy; do not repeat unchanged retries or stop solely because of the retry count. Continue within authorized scope while actionable alternatives exist. Stop only for a genuine access, safety, resource or unresolved decision blocker. AI repair requires an active coding agent; CI does not independently repair code.
+
+Publish only verified signed APKs; verify download checksum and report exact version, tested features, screenshots, limitations and direct release link. Use least-privilege credentials and never commit secrets. Pin reviewed workflow/action versions for production.
+
+## Adoption
+Copy these instructions into AGENTS.md and CLAUDE.md in each caller repository, preserving existing project-specific instructions. Keep architecture, testing, design and changelog documentation current. Use Android CLI where available for local agent-driven device inspection. Shared CI is not a replacement for real-device testing.
+
+## Extended agent workflow
+Follow https://github.com/Slavs109/android-build-tools/blob/main/docs/review-pipeline.md and define acceptance criteria using templates/FEATURE.md. Use docs/agent-tooling.md when available. Follow docs/shared-app-components.md when relevant. Do not install unrelated dependencies or claim unavailable tools ran.
+
+## Project continuity and quality gates
+Maintain PROJECT_STATE.md using templates/PROJECT_STATE.md. Follow docs/quality-gates.md; use isolated branches, regression coverage and verified evidence. Configure the reusable security-scan.yml as a required caller job before production release.
+
+## Game development
+Follow https://github.com/Slavs109/android-build-tools/blob/main/docs/ai-game-development.md, docs/free-game-tools.md, docs/studio-quality.md, docs/asset-factory.md and templates/GAME_DESIGN.md. Maintain GAME_ASSETS.csv. Default to free local tooling. The user directed this repository to native Android Kotlin / Jetpack Compose rather than Godot. Verify asset licenses and game-specific tests before release.
+
+## Resource discovery and dependency selection
+Consult docs/resource-catalog.md and resources/catalog.json before reinventing common systems. Use templates/DEPENDENCY_REVIEW.md for new dependencies or assets.
+
+## Crownfall / Little Blacksmith
+Native Kotlin, Jetpack Compose, Material 3, fully offline. Preserve application ID `com.slavs109.littleblacksmith`. No INTERNET permission. Versioned JSON saves with backup fallback. Keep GAME_DESIGN.md, PROJECT_STATE.md, TEST_REPORT.md and CHANGELOG.md current. Never report unexecuted tests as passed.
+
+Shared contribution of original code and assets to android-build-tools remains a studio requirement; this game repository is the playable source of truth until a shared contribution commit is authorized.

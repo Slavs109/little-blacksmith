@@ -1,0 +1,10 @@
+appId: com.slavs109.littleblacksmith
+name: Launch Crownfall
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: "CROWNFALL"
+    timeout: 90000
+- takeScreenshot: 01-launch
+- assertVisible: "Gold.*"
