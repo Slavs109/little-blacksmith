@@ -3,24 +3,36 @@ name: Persistence across restart
 ---
 - launchApp:
     clearState: true
+- tapOn:
+    text: "Wait"
+    optional: true
+- tapOn:
+    text: "Wait"
+    optional: true
 - extendedWaitUntil:
     visible: "CROWNFALL"
     timeout: 90000
 - tapOn:
     text: "Begin the reign"
     optional: true
-- tapOn: "Court"
-- tapOn: "Hold Court"
-- extendedWaitUntil:
-    visible: "Court Decree"
-    timeout: 15000
-- tapOn:
-    text: ".*"
-    index: 0
-    optional: true
+- scrollUntilVisible:
+    element: "Upgrade Farmstead"
+    direction: DOWN
+    timeout: 30000
+- tapOn: "Upgrade Farmstead"
 - stopApp
 - launchApp
+- tapOn:
+    text: "Wait"
+    optional: true
+- tapOn:
+    text: "Wait"
+    optional: true
 - extendedWaitUntil:
     visible: "CROWNFALL"
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Farmstead  ·  Lv 2"
+    direction: DOWN
     timeout: 30000
 - takeScreenshot: 06-persisted

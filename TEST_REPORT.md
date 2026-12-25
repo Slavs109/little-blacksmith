@@ -34,6 +34,11 @@ Also ran `./gradlew ktlintFormat` after an initial ktlint trailing-comma failure
 - `docs/screenshots/spring-diorama.png`
 - `docs/screenshots/winter-diorama.png`
 
+## CI
+- First PR run: security scan passed; shared APK workflow built, signed, and launched the release APK.
+- Maestro failed because a Pixel Launcher ANR dialog covered the already-visible CROWNFALL screen.
+- Flows now dismiss the system `Wait` button before asserting the title. Persistence now checks Farmstead Lv 2 after restart.
+
 ## Limitations
 - This VM has no `/dev/kvm`, so the Android emulator, Maestro device runs, real audio playback, battery, and thermal checks were not executed here.
 - Maestro flows are present for CI emulator runs.

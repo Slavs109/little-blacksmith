@@ -3,6 +3,12 @@ name: Hold court and resolve a decree
 ---
 - launchApp:
     clearState: true
+- tapOn:
+    text: "Wait"
+    optional: true
+- tapOn:
+    text: "Wait"
+    optional: true
 - extendedWaitUntil:
     visible: "CROWNFALL"
     timeout: 90000

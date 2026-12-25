@@ -3,6 +3,12 @@ name: March and fight a tactical round
 ---
 - launchApp:
     clearState: true
+- tapOn:
+    text: "Wait"
+    optional: true
+- tapOn:
+    text: "Wait"
+    optional: true
 - extendedWaitUntil:
     visible: "CROWNFALL"
     timeout: 90000

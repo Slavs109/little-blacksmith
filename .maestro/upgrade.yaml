@@ -3,6 +3,12 @@ name: Upgrade a building
 ---
 - launchApp:
     clearState: true
+- tapOn:
+    text: "Wait"
+    optional: true
+- tapOn:
+    text: "Wait"
+    optional: true
 - extendedWaitUntil:
     visible: "CROWNFALL"
     timeout: 90000

@@ -25,6 +25,7 @@ jobs:
       test-task: testDebugUnitTest
       require-maestro: true
       maestro-flows: .maestro
+      device-script: .github/device-test.sh
       max-apk-mib: 30
       release: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
       tag: 'v1.0.{code}'
