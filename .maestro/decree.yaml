@@ -16,6 +16,9 @@ name: Hold court and resolve a decree
     text: "Begin the reign"
     optional: true
 - tapOn: "Court"
+- extendedWaitUntil:
+    visible: "Hold Court"
+    timeout: 15000
 - tapOn: "Hold Court"
 - extendedWaitUntil:
     visible: "Court Decree"

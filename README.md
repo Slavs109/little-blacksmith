@@ -36,5 +36,9 @@ Paparazzi captures of the kingdom diorama:
 
 ![Winter upgraded diorama](docs/screenshots/winter-diorama.png)
 
+![Battle for Millford](docs/screenshots/battle.png)
+
+![Farmstead upgrade persisted](docs/screenshots/persisted.png)
+
 ## License notes
 Cinzel and Source Serif 4 are SIL OFL. All other art and audio are original. See `GAME_ASSETS.csv`.

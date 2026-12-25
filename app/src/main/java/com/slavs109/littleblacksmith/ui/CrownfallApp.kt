@@ -268,7 +268,7 @@ private fun CourtPane(state: GameState, viewModel: GameViewModel, onHaptic: () -
                 onHaptic()
             }
         }
-        ChroniclePane(state)
+        ChronicleEntries(state)
     }
 }
 
@@ -458,10 +458,15 @@ private fun ChroniclePane(state: GameState) {
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("Chronicle", style = MaterialTheme.typography.headlineMedium, color = Parchment)
-        state.chronicle.asReversed().forEach { line ->
-            ParchmentCard { Text(line, style = MaterialTheme.typography.bodyLarge) }
-        }
+        ChronicleEntries(state)
+    }
+}
+
+@Composable
+private fun ChronicleEntries(state: GameState) {
+    Text("Chronicle", style = MaterialTheme.typography.headlineMedium, color = Parchment)
+    state.chronicle.asReversed().forEach { line ->
+        ParchmentCard { Text(line, style = MaterialTheme.typography.bodyLarge) }
     }
 }
 
