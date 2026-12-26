@@ -1,0 +1,23 @@
+appId: com.slavs109.littleblacksmith
+name: Upgrade a building
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    text: "Wait"
+    optional: true
+- tapOn:
+    text: "Wait"
+    optional: true
+- extendedWaitUntil:
+    visible: "CROWNFALL"
+    timeout: 90000
+- tapOn:
+    text: "Begin the reign"
+    optional: true
+- scrollUntilVisible:
+    element: "Upgrade Farmstead"
+    direction: DOWN
+    timeout: 30000
+- tapOn: "Upgrade Farmstead"
+- takeScreenshot: 02-farm-upgraded

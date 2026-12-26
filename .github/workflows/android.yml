@@ -1,0 +1,32 @@
+name: Crownfall Android
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: crownfall-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  security:
+    permissions:
+      contents: read
+    uses: Slavs109/android-build-tools/.github/workflows/security-scan.yml@b6f348a06a9131f83d6358b95f13da60baa28bae
+  build:
+    needs: security
+    uses: Slavs109/android-build-tools/.github/workflows/android-apk.yml@b6f348a06a9131f83d6358b95f13da60baa28bae
+    with:
+      java-version: '17'
+      gradle-task: assembleRelease
+      apk-glob: '**/build/outputs/apk/release/*.apk'
+      quality-tasks: 'lintRelease detekt ktlintCheck'
+      test-task: testDebugUnitTest
+      require-maestro: true
+      maestro-flows: .maestro
+      device-script: .github/device-test.sh
+      max-apk-mib: 30
+      release: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
+      tag: 'v1.0.{code}'
+    secrets: inherit
