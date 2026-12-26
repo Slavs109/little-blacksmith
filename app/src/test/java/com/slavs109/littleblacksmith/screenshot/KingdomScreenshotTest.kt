@@ -1,22 +1,15 @@
 package com.slavs109.littleblacksmith.screenshot
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
+import com.slavs109.littleblacksmith.game.Army
 import com.slavs109.littleblacksmith.game.BuildingId
 import com.slavs109.littleblacksmith.game.GameEngine
 import com.slavs109.littleblacksmith.game.Season
+import com.slavs109.littleblacksmith.ui.CrownfallActions
+import com.slavs109.littleblacksmith.ui.CrownfallGameUi
+import com.slavs109.littleblacksmith.ui.CrownfallTab
 import com.slavs109.littleblacksmith.ui.CrownfallTheme
-import com.slavs109.littleblacksmith.ui.ForestDeep
-import com.slavs109.littleblacksmith.ui.KingdomDiorama
-import com.slavs109.littleblacksmith.ui.Parchment
 import org.junit.Rule
 import org.junit.Test
 
@@ -29,45 +22,46 @@ class KingdomScreenshotTest {
         )
 
     @Test
-    fun springDiorama() {
-        snapshotSeason("spring-diorama", Season.SPRING, upgraded = false)
+    fun kingdomFullScreen() {
+        snapshot("kingdom-full", CrownfallTab.KINGDOM, kingdomState())
     }
 
     @Test
-    fun winterUpgradedDiorama() {
-        snapshotSeason("winter-upgraded-diorama", Season.WINTER, upgraded = true)
+    fun mapFullScreen() {
+        snapshot("map-full", CrownfallTab.MAP, kingdomState())
     }
 
-    private fun snapshotSeason(name: String, season: Season, upgraded: Boolean) {
-        var state =
-            GameEngine.newGame(1L).copy(
-                season = season,
-                settings = GameEngine.newGame(1L).settings.copy(reducedMotion = true)
-            )
-        if (upgraded) {
-            state =
-                state.copy(
-                    buildings = BuildingId.entries.associateWith { 5 }
-                )
-        }
+    @Test
+    fun battleFullScreen() {
+        val started = GameEngine.startBattle(kingdomState().copy(army = Army(6, 4, 2)), "ironkeep")
+        val fought = GameEngine.fightRound(started)
+        snapshot("battle-full", CrownfallTab.MAP, fought)
+    }
+
+    @Test
+    fun courtDecreeFullScreen() {
+        val court = GameEngine.advanceSeason(kingdomState(), 2L)
+        snapshot("court-full", CrownfallTab.COURT, court)
+    }
+
+    private fun kingdomState() = GameEngine.newGame(1L).copy(
+        season = Season.AUTUMN,
+        tutorialSeen = true,
+        settings = GameEngine.newGame(1L).settings.copy(reducedMotion = true),
+        buildings = BuildingId.entries.associateWith { 3 }
+    )
+
+    private fun snapshot(name: String, tab: CrownfallTab, state: com.slavs109.littleblacksmith.game.GameState) {
         paparazzi.snapshot(name = name) {
             CrownfallTheme {
-                SeasonCard(state)
+                CrownfallGameUi(
+                    state = state,
+                    tab = tab,
+                    showSettings = false,
+                    actions = CrownfallActions(),
+                    selectedTerritoryId = "millford"
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun SeasonCard(state: com.slavs109.littleblacksmith.game.GameState) {
-    Column(
-        Modifier
-            .fillMaxSize()
-            .background(ForestDeep)
-            .padding(12.dp)
-    ) {
-        Text("CROWNFALL", color = Parchment)
-        Text("${state.season.displayName} · Year ${state.year}", color = Parchment)
-        KingdomDiorama(state)
     }
 }

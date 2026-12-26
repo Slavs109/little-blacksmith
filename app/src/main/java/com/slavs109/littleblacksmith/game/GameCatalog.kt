@@ -62,7 +62,7 @@ object GameCatalog {
         Decree(
             id = "spring_fair",
             title = "The Lantern Fair",
-            body = "Peddlers hang gold lanterns along the market lane. They ask leave to trade under the Crown.",
+            body = "Peddlers hang brass lanterns along the market lane. Some pay the Crown. Others pay whoever holds the knife.",
             season = Season.SPRING,
             left =
             DecreeChoice(
@@ -77,7 +77,7 @@ object GameCatalog {
             DecreeChoice(
                 id = "fair_tax",
                 label = "Levy a stall tax",
-                summary = "The treasury fattens, but the commons mutter.",
+                summary = "The treasury fattens. The commons mutter, and dread walks the lane.",
                 gold = 34,
                 morale = -5,
                 diplomacy = -2
@@ -86,7 +86,7 @@ object GameCatalog {
         Decree(
             id = "summer_caravan",
             title = "A Dusty Caravan",
-            body = "Southern wagons arrive with iron and rumor. Their captain wants timber for the road home.",
+            body = "Southern wagons arrive with iron, rumor, and men who will fight for coin.",
             season = Season.SUMMER,
             left =
             DecreeChoice(
@@ -110,7 +110,7 @@ object GameCatalog {
         Decree(
             id = "autumn_tithe",
             title = "Harvest Tithe",
-            body = "The reeves lay sheaves at the Keep steps and wait to hear how heavy the Crown's hand will be.",
+            body = "The reeves lay sheaves at the Keep steps. A light hand buys loyalty. A heavy hand fills the granary.",
             season = Season.AUTUMN,
             left =
             DecreeChoice(
@@ -155,7 +155,7 @@ object GameCatalog {
         Decree(
             id = "border_envoy",
             title = "An Envoy from Ironkeep",
-            body = "A rider in black iron offers a year of peace if Crownfall will send tribute.",
+            body = "A rider in black iron offers a year of uneasy peace if Crownfall will kneel and send tribute.",
             season = null,
             left =
             DecreeChoice(
@@ -179,7 +179,7 @@ object GameCatalog {
         Decree(
             id = "forge_guild",
             title = "The Smiths' Petition",
-            body = "The forge guild asks for charcoal and a seat at court, promising better mail if you agree.",
+            body = "The forge guild asks for charcoal and a seat at court. Refuse, and their hammers may serve another lord.",
             season = null,
             left =
             DecreeChoice(
@@ -202,7 +202,7 @@ object GameCatalog {
         Decree(
             id = "bard_omen",
             title = "A Bard's Omen",
-            body = "A traveling singer claims the next battle will favor the patient shield, not the wild charge.",
+            body = "A traveling singer claims the next battle will favor the patient shield. Songs can steady a hall, or empty it.",
             season = null,
             left =
             DecreeChoice(
@@ -224,7 +224,7 @@ object GameCatalog {
         Decree(
             id = "militia_call",
             title = "Call of the Militia",
-            body = "Village captains offer spears if the Crown will spare grain for their families.",
+            body = "Village captains offer spears if the Crown will spare grain. Hungry men make poor soldiers and worse subjects.",
             season = null,
             left =
             DecreeChoice(

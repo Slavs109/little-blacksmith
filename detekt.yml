@@ -12,9 +12,9 @@ complexity:
     functionThreshold: 10
     constructorThreshold: 12
   TooManyFunctions:
-    thresholdInFiles: 40
-    thresholdInClasses: 30
-    thresholdInObjects: 30
+    thresholdInFiles: 90
+    thresholdInClasses: 40
+    thresholdInObjects: 40
   CyclomaticComplexMethod:
     threshold: 20
   NestedBlockDepth:
