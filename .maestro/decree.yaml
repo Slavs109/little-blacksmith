@@ -1,0 +1,26 @@
+appId: com.slavs109.littleblacksmith
+name: Hold court and resolve a decree
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    text: "Wait"
+    optional: true
+- tapOn:
+    text: "Wait"
+    optional: true
+- extendedWaitUntil:
+    visible: "CROWNFALL"
+    timeout: 90000
+- tapOn:
+    text: "Begin the reign"
+    optional: true
+- tapOn: "Court"
+- extendedWaitUntil:
+    visible: "Hold Court"
+    timeout: 15000
+- tapOn: "Hold Court"
+- extendedWaitUntil:
+    visible: "Court Decree"
+    timeout: 15000
+- takeScreenshot: 03-decree

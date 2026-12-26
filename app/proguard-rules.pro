@@ -1,0 +1,3 @@
+-keep class com.slavs109.littleblacksmith.game.** { *; }
+-keepclassmembers class com.slavs109.littleblacksmith.game.** { *; }
+-dontwarn kotlinx.serialization.**

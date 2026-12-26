@@ -1,0 +1,25 @@
+appId: com.slavs109.littleblacksmith
+name: March and fight a tactical round
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    text: "Wait"
+    optional: true
+- tapOn:
+    text: "Wait"
+    optional: true
+- extendedWaitUntil:
+    visible: "CROWNFALL"
+    timeout: 90000
+- tapOn:
+    text: "Begin the reign"
+    optional: true
+- tapOn: "Map"
+- tapOn: "March on Millford"
+- extendedWaitUntil:
+    visible: "Battle for Millford"
+    timeout: 15000
+- tapOn: "Shield Wall"
+- tapOn: "Fight Round"
+- takeScreenshot: 04-battle
