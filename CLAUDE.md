@@ -13,3 +13,6 @@ Every build, test, lint, runtime, export, signing, CI or release error and faile
 
 ## Crownfall
 This repository is the native Android tactical kingdom builder. Keep CLAUDE.md aligned with AGENTS.md. Preserve `com.slavs109.littleblacksmith`, offline saves, and the shared APK workflow pin recorded in `.github/workflows/android.yml`.
+
+## Studio automated build review
+Follow the shared studio standards at https://github.com/Slavs109/android-build-tools/blob/main/AGENTS.md and https://github.com/Slavs109/android-build-tools/blob/main/docs/studio-review-automation.md. Review every new completed build attempt, including errors in otherwise successful jobs. Download the studio-build-review artifact, inspect actual evidence, use the shared review roles, prioritize actionable fixes and suggestions, implement confirmed approved-scope improvements in the authorized development branch, then retest. Keep signing, existing save data, user-approved scope and all mandatory release gates. Mark unknown evidence; never silently certify a build. Claude/Codex use the same review packet and task instructions; separate hosted provider review requires explicit repository opt-in and credentials. No automatic paid activation or auto-publish. Respect branch protections; the designated rollout branch is cursor/crownfall-kingdom-builder-9507.

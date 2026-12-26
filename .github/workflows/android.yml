@@ -30,3 +30,18 @@ jobs:
       release: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
       tag: 'v1.0.{code}'
     secrets: inherit
+  studio-review:
+    needs: [security, build]
+    if: ${{ always() && !cancelled() && (needs.security.result == 'success' || needs.security.result == 'failure' || needs.build.result == 'success' || needs.build.result == 'failure') }}
+    permissions:
+      contents: read
+      actions: read
+    uses: Slavs109/android-build-tools/.github/workflows/studio-build-review.yml@a26aecbfd8e5e0eae6831cf31f122f2c8076ba2f
+    with:
+      source-results: '{"security":"${{ needs.security.result }}","build":"${{ needs.build.result }}"}'
+      kind: android
+      authorized-branch: 'cursor/crownfall-kingdom-builder-9507'
+      allow-hosted-ai: true
+    secrets:
+      STUDIO_CODEX_API_KEY: ${{ secrets.STUDIO_CODEX_API_KEY }}
+      STUDIO_CLAUDE_API_KEY: ${{ secrets.STUDIO_CLAUDE_API_KEY }}
