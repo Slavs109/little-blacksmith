@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "repository": "Slavs109/little-blacksmith",
+  "target_branch": "main",
+  "inspected_commit": "ef640f5595e8668fe036ee6907bb5e92dd35f91d",
+  "mode": "godot",
+  "markers": [
+    "project.godot",
+    "tests/economy_test.gd"
+  ],
+  "tasks": [
+    "animation",
+    "visual",
+    "performance",
+    "playtest",
+    "ui"
+  ],
+  "default_task": "playtest",
+  "resource_allowlist": [
+    "gamedev-skills/awesome-gamedev-agent-skills",
+    "godotengine/godot",
+    "RodZill4/material-maker"
+  ],
+  "scenario": "Repeat forge action, upgrade, resource tick and save/reload using same starting state.",
+  "acceptance": "Timing feedback never changes economy; stable frame time and no save regression.",
+  "native_test": "Run project-pinned Godot tests/economy_test.gd and ordinary input; Android preview only if approved.",
+  "art_boundary": "Preserve existing stylized game and engine; no heavy 3D tooling unless approved."
+}
