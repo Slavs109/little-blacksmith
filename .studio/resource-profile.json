@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "repository": "Slavs109/little-blacksmith",
+  "target_branch": "cursor/crownfall-kingdom-builder-9507",
+  "inspected_commit": "324a709d638b6559a2a1af6c6dafd39c4e505a6a",
+  "mode": "android_native",
+  "markers": [
+    "app/build.gradle.kts",
+    "app/src/main/java/com/slavs109/littleblacksmith/game/GameEngine.kt"
+  ],
+  "tasks": [
+    "animation",
+    "ui",
+    "performance",
+    "playtest"
+  ],
+  "default_task": "ui",
+  "resource_allowlist": [
+    "gamedev-skills/awesome-gamedev-agent-skills"
+  ],
+  "scenario": "Replay upgrade, decree, combat and season change in existing Compose ledger.",
+  "acceptance": "Touch targets, reduced motion and save compatibility; stable deterministic economy and tactics.",
+  "native_test": "Existing Gradle unit/lint/Detekt/ktlint, Paparazzi and Maestro device workflow.",
+  "art_boundary": "Retain native Android ledger and war-table art. No Godot migration."
+}
