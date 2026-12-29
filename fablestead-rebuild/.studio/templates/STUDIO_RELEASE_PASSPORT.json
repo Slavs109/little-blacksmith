@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "release_class": "candidate_unreviewed",
+  "repository": "",
+  "branch": "",
+  "source_commit": "",
+  "run_id": null,
+  "attempt": null,
+  "version": "",
+  "reviewer": "",
+  "reviewed_at": "",
+  "artifact": {
+    "filename": "",
+    "sha256": "",
+    "bytes": null
+  },
+  "signing": {
+    "certificate_sha256": "",
+    "expected_certificate_sha256": "",
+    "production_identity": false
+  },
+  "actual_visual_review": false,
+  "preview_or_deferred_tests": true,
+  "gates": {
+    "build": {
+      "status": "unknown",
+      "evidence": "",
+      "source_commit": "",
+      "run_id": null,
+      "attempt": null
+    },
+    "lint_static": {
+      "status": "unknown",
+      "evidence": "",
+      "source_commit": "",
+      "run_id": null,
+      "attempt": null
+    },
+    "unit_regression": {
+      "status": "unknown",
+      "evidence": "",
+      "source_commit": "",
+      "run_id": null,
+      "attempt": null
+    },
+    "gameplay_regression": {
+      "status": "unknown",
+      "evidence": "",
+      "source_commit": "",
+      "run_id": null,
+      "attempt": null
+    },
+    "signature_continuity": {
+      "status": "unknown",
+      "evidence": "",
+      "source_commit": "",
+      "run_id": null,
+      "attempt": null
+    },
+    "upgrade_save": {
+      "status": "unknown",
+      "evidence": "",
+      "source_commit": "",
+      "run_id": null,
+      "attempt": null
+    },
+    "emulator_install_launch": {
+      "status": "unknown",
+      "evidence": "",
+      "source_commit": "",
+      "run_id": null,
+      "attempt": null
+    },
+    "maestro": {
+      "status": "unknown",
+      "evidence": "",
+      "source_commit": "",
+      "run_id": null,
+      "attempt": null
+    },
+    "visual_gameplay_review": {
+      "status": "unknown",
+      "evidence": "",
+      "source_commit": "",
+      "run_id": null,
+      "attempt": null
+    },
+    "performance_budget": {
+      "status": "unknown",
+      "evidence": "",
+      "source_commit": "",
+      "run_id": null,
+      "attempt": null
+    },
+    "security_permissions": {
+      "status": "unknown",
+      "evidence": "",
+      "source_commit": "",
+      "run_id": null,
+      "attempt": null
+    },
+    "verified_artifact": {
+      "status": "unknown",
+      "evidence": "",
+      "source_commit": "",
+      "run_id": null,
+      "attempt": null
+    }
+  },
+  "findings": []
+}

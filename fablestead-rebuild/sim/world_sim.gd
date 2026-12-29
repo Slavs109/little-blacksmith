@@ -1,0 +1,551 @@
+class_name WorldSim
+extends RefCounted
+## Fablestead Rebuild: independent deterministic tile-based settlement simulation.
+## Buildings are paid immediately, but settlers must physically reach and complete construction.
+const WIDTH=22
+const HEIGHT=16
+const DAY_SECONDS=60
+const SAVE_VERSION=1
+const MAX_BUILDINGS=64
+const DIFFICULTIES=["easy","normal","hard"]
+const GOODS=["food","wood","stone","grain","coins"]
+const NAMES=["Fern","Robin","Otis","Juniper","Clover","Ash"]
+const DIRS=[Vector2i(0,-1),Vector2i(1,0),Vector2i(0,1),Vector2i(-1,0)]
+const TYPES={
+	"camp":{"title":"Camp","detail":"The first shelter and modest shared storage.","cost":{},"width":2,"height":2,"build_seconds":0,"capacity":6},
+	"house":{"title":"Cottage","detail":"A comfortable home for six settlers.","cost":{"wood":8,"stone":3},"width":2,"height":2,"build_seconds":6,"capacity":6},
+	"farm":{"title":"Field","detail":"Grow grain; a baker turns it into meals.","cost":{"wood":5,"stone":2},"width":2,"height":2,"build_seconds":5,"capacity":2},
+	"lumber":{"title":"Wood camp","detail":"Harvest wood near trees.","cost":{"wood":6,"stone":2},"width":1,"height":1,"build_seconds":5,"capacity":1},
+	"quarry":{"title":"Quarry","detail":"Cut stone near a rock outcrop.","cost":{"wood":5},"width":1,"height":1,"build_seconds":5,"capacity":1},
+	"bakery":{"title":"Bakery","detail":"Bake two grain into two food.","cost":{"wood":8,"stone":4},"width":1,"height":1,"build_seconds":7,"capacity":1},
+	"storehouse":{"title":"Storehouse","detail":"Expand storage for every material.","cost":{"wood":8,"stone":4},"width":2,"height":1,"build_seconds":7,"capacity":0},
+	"market":{"title":"Market","detail":"Sell two surplus wood to travelling traders for three coins.","cost":{"wood":6,"stone":3},"width":1,"height":1,"build_seconds":6,"capacity":1},
+	"guard_post":{"title":"Watch post","detail":"Staff a guard during the scheduled threat. Level 2 doubles its protection.","cost":{"wood":7,"stone":3},"width":1,"height":1,"build_seconds":6,"capacity":1}
+}
+var grid_width:int=WIDTH
+var grid_height:int=HEIGHT
+var seed:int=7
+var difficulty:String="normal"
+var day:int=1
+var clock:float=0.0
+var resources:Dictionary={}
+var tiles:Array[Dictionary]=[]
+var buildings:Array[Dictionary]=[]
+var villagers:Array[Dictionary]=[]
+var events:Array[Dictionary]=[]
+var elapsed:int=0
+var accumulator:float=0.0
+var goal_celebrated:bool=false
+var protected_once:bool=false
+var last_raid:Dictionary={}
+var last_report:Dictionary={}
+var _dirty_jobs:bool=true
+
+func initialize(world_seed:int=7,difficulty_mode:String="normal")->void:
+	seed=clampi(world_seed,-2147483648,2147483647)
+	difficulty=difficulty_mode if difficulty_mode in DIFFICULTIES else "normal"
+	protected_once=false;last_raid.clear()
+	day=1;clock=0.0;elapsed=0;accumulator=0.0;goal_celebrated=false
+	resources={"food":18,"wood":34,"stone":18,"grain":0,"coins":12}
+	tiles=_terrain(seed)
+	buildings.clear();villagers.clear();events.clear();last_report.clear()
+	buildings.append(_building("camp",10,7,0,true))
+	for i in range(6):
+		villagers.append({"id":i,"name":NAMES[i],"home_id":0,"work_id":-1,"x":9,"y":7+(i%2),"target_x":9,"target_y":7+(i%2),"state":"Idle","energy":100,"hunger":0,"health":100,"work_ticks":0,"alive":true})
+	_dirty_jobs=true
+	_event("Welcome","Place a field, bakery and cottage to establish your new village.")
+
+func _terrain(world_seed:int)->Array[Dictionary]:
+	var out:Array[Dictionary]=[]
+	var rng=RandomNumberGenerator.new();rng.seed=world_seed
+	for y in range(HEIGHT):
+		for x in range(WIDTH):
+			var terrain="grass"
+			# Leave the central valley open. Distinct clustered natural resource edges.
+			if x<5 and y<7 and rng.randf()<0.72:terrain="forest"
+			elif x>15 and y>7 and rng.randf()<0.68:terrain="rock"
+			elif (x<3 and y>9) or (x>19 and y<5):terrain="water"
+			elif (x<8 or x>13) and rng.randf()<0.09:terrain="forest"
+			# Guaranteed reachable woodland and stone sources for every seed.
+			if Vector2i(x,y)==Vector2i(5,6):terrain="forest"
+			if Vector2i(x,y)==Vector2i(16,10):terrain="rock"
+			out.append({"x":x,"y":y,"terrain":terrain})
+	return out
+
+func _building(kind:String,x:int,y:int,id:int,finished:bool=false)->Dictionary:
+	var spec:Dictionary=TYPES[kind]
+	return {"id":id,"type":kind,"x":x,"y":y,"width":spec.width,"height":spec.height,"level":1,"progress":1.0 if finished else 0.0,"complete":finished,"workers":0,"capacity":spec.capacity,"build_left":0 if finished else int(spec.build_seconds),"upgrading":false}
+
+func catalog()->Array[Dictionary]:
+	var rows:Array[Dictionary]=[]
+	for kind in TYPES:
+		if kind=="camp":continue
+		var row:Dictionary=TYPES[kind].duplicate(true)
+		row["type"]=kind
+		row["available"]=_can_pay(row.cost)
+		rows.append(row)
+	return rows
+
+func _inside(pos:Vector2i)->bool:return pos.x>=0 and pos.y>=0 and pos.x<WIDTH and pos.y<HEIGHT
+
+func terrain_at(x:int,y:int)->String:
+	if not _inside(Vector2i(x,y)):return ""
+	return String(tiles[y*WIDTH+x].terrain)
+
+func building_at(x:int,y:int)->Dictionary:
+	for b in buildings:
+		if x>=b.x and y>=b.y and x<b.x+b.width and y<b.y+b.height:return b
+	return {}
+
+func _has_terrain_near(x:int,y:int,width:int,height:int,kind:String)->bool:
+	for ty in range(maxi(0,y-2),mini(HEIGHT,y+height+2)):
+		for tx in range(maxi(0,x-2),mini(WIDTH,x+width+2)):
+			if terrain_at(tx,ty)==kind:return true
+	return false
+
+func _can_pay(cost:Dictionary)->bool:
+	for key in cost:
+		if int(resources.get(key,0))<int(cost[key]):return false
+	return true
+
+func _pay(cost:Dictionary)->void:
+	for key in cost:resources[key]-=int(cost[key])
+
+func _blocked(pos:Vector2i,extra:Rect2i=Rect2i())->bool:
+	if not _inside(pos) or terrain_at(pos.x,pos.y)=="water" or extra.has_point(pos):return true
+	return not building_at(pos.x,pos.y).is_empty()
+
+func _approach(b:Dictionary,extra:Rect2i=Rect2i())->Array[Vector2i]:
+	var out:Array[Vector2i]=[]
+	for yy in range(int(b.y),int(b.y+b.height)):
+		for xx in [int(b.x)-1,int(b.x+b.width)]:
+			var p=Vector2i(xx,yy)
+			if not _blocked(p,extra):out.append(p)
+	for xx in range(int(b.x),int(b.x+b.width)):
+		for yy in [int(b.y)-1,int(b.y+b.height)]:
+			var p=Vector2i(xx,yy)
+			if not _blocked(p,extra):out.append(p)
+	return out
+
+func _path(start:Vector2i,targets:Array[Vector2i],extra:Rect2i=Rect2i())->Array[Vector2i]:
+	var empty:Array[Vector2i]=[]
+	if targets.is_empty():return empty
+	if start in targets:return [start]
+	var seen:Dictionary={start:start}
+	var queue:Array[Vector2i]=[start]
+	var read=0
+	var found=Vector2i(-1,-1)
+	while read<queue.size():
+		var p=queue[read];read+=1
+		for dir in DIRS:
+			var n=p+dir
+			if seen.has(n) or _blocked(n,extra):continue
+			seen[n]=p
+			if n in targets:found=n;break
+			queue.append(n)
+		if found.x>=0:break
+	if found.x<0:return empty
+	var reversed:Array[Vector2i]=[found]
+	while reversed[-1]!=start:reversed.append(seen[reversed[-1]])
+	reversed.reverse()
+	return reversed
+
+func placement_reason(kind:String,x:int,y:int)->String:
+	if kind=="camp" or not TYPES.has(kind):return "Unknown building"
+	if buildings.size()>=MAX_BUILDINGS:return "Village is full"
+	var spec:Dictionary=TYPES[kind]
+	var rect=Rect2i(x,y,int(spec.width),int(spec.height))
+	for yy in range(y,y+int(spec.height)):
+		for xx in range(x,x+int(spec.width)):
+			if terrain_at(xx,yy)!="grass":return "Needs open grass"
+			if not building_at(xx,yy).is_empty():return "Plot occupied"
+			for villager in villagers:
+				if villager.alive and int(villager.x)==xx and int(villager.y)==yy:return "Wait for settler to move"
+	if kind=="lumber" and not _has_terrain_near(x,y,spec.width,spec.height,"forest"):return "Place near trees"
+	if kind=="quarry" and not _has_terrain_near(x,y,spec.width,spec.height,"rock"):return "Place near stone"
+	if not _can_pay(spec.cost):return "Not enough supplies"
+	var camp_access=_approach(buildings[0],rect)
+	if camp_access.is_empty():return "Keep a path to camp"
+	var future=_building(kind,x,y,buildings.size())
+	if _path(camp_access[0],_approach(future,rect),rect).is_empty():return "Needs a reachable path"
+	# Do not cut off any existing structure or currently living worker.
+	for b in buildings:
+		if _path(camp_access[0],_approach(b,rect),rect).is_empty():return "Keep paths open"
+	for v in villagers:
+		if v.alive and _path(Vector2i(v.x,v.y),camp_access,rect).is_empty():return "Keep settler paths open"
+	return ""
+
+func can_place(kind:String,x:int,y:int)->bool:return placement_reason(kind,x,y).is_empty()
+
+func place(kind:String,x:int,y:int)->bool:
+	if not can_place(kind,x,y):return false
+	_pay(TYPES[kind].cost)
+	buildings.append(_building(kind,x,y,buildings.size()))
+	_dirty_jobs=true
+	_event("Construction started",TYPES[kind].title+" is being built.")
+	return true
+
+func building_upgrade(id:int)->Dictionary:
+	if id<=0 or id>=buildings.size():return {}
+	var b=buildings[id]
+	var cost={"wood":5,"stone":3,"coins":4}
+	var detail=String({"house":"More comfortable recovery and room for two extra settlers.","storehouse":"Double this storehouse storage bonus.","guard_post":"Double this post’s defensive strength."}.get(b.type,"Increase production or sale yield."))
+	var reason=""
+	if not b.complete or b.upgrading:reason="Construction in progress"
+	elif b.level>=2:reason="Already level 2"
+	elif not _can_pay(cost):reason="Not enough supplies"
+	return {"id":id,"title":"Improve "+String(TYPES[b.type].title),"detail":detail,"cost":cost,"level":b.level,"max_level":2,"available":reason.is_empty(),"reason":reason}
+
+func quote_upgrade(id:int)->Dictionary:return building_upgrade(id)
+
+func can_upgrade(id:int)->bool:
+	var offer=building_upgrade(id)
+	return not offer.is_empty() and offer.available
+
+func upgrade(id:int)->bool:
+	if not can_upgrade(id):return false
+	_pay(building_upgrade(id).cost)
+	var b=buildings[id]
+	b.upgrading=true;b.build_left=6;b.progress=0.0
+	_dirty_jobs=true
+	_event("Upgrade started",TYPES[b.type].title+" improvement started.")
+	return true
+
+func storage_limits()->Dictionary:
+	var result={"food":48,"wood":64,"stone":48,"grain":48,"coins":999}
+	for b in buildings:
+		if b.type=="storehouse" and b.complete:
+			for key in ["food","wood","stone","grain"]:result[key]+=32*int(b.level)
+	return result
+
+func _count_complete(kind:String)->int:
+	var count=0
+	for b in buildings:
+		if b.type==kind and b.complete:count+=1
+	return count
+
+func objective()->Dictionary:
+	var built_field=_count_complete("farm")>0
+	var built_bakery=_count_complete("bakery")>0
+	var built_home=_count_complete("house")>0
+	var fed=resources.food>=20
+	var completed=goal_celebrated or (built_field and built_bakery and built_home and fed and protected_once)
+	var recommendation=""
+	var hint="Prepare and staff your watch post before the raid."
+	if not built_field:recommendation="farm";hint="Place a field on grass and wait for builders."
+	elif not built_bakery:recommendation="bakery";hint="Build a bakery to turn grain into food."
+	elif not built_home:recommendation="house";hint="Build a cottage for a comfortable home."
+	elif not protected_once and _count_complete("guard_post")==0:recommendation="guard_post";hint="Build a watch post to defend the village."
+	elif not fed:hint="Let the field and bakery produce 20 food."
+	if goal_celebrated:recommendation="";hint="Hamlet established. Keep growing and defend future raids."
+	return {"title":"A thriving hamlet","detail":"Finish a field, bakery and cottage. Stock 20 food and repel a threat.","current":5 if goal_celebrated else int(built_field)+int(built_bakery)+int(built_home)+int(fed)+int(protected_once),"target":5,"complete":completed,"claimed":goal_celebrated,"type":recommendation,"hint":hint}
+
+func _guard_strength()->int:
+	var strength=0
+	for v in villagers:
+		if not v.alive or v.work_id<0 or v.state!="Guarding":continue
+		var b=buildings[int(v.work_id)]
+		if b.type=="guard_post" and b.complete and not b.upgrading and Vector2i(v.x,v.y) in _approach(b):
+			strength+=int(b.level)
+	return strength
+
+func threat_status()->Dictionary:
+	var next_day=day+(3-day%3)%3
+	if day%3==0 and clock>=36.0:next_day+=3
+	var required=2 if difficulty=="hard" else 1
+	var strength=_guard_strength()
+	return {"day":next_day,"clock":36.0,"seconds":(next_day-day)*DAY_SECONDS+36-int(clock),"required":required,"strength":strength,"ready":strength>=required,"last_raid":last_raid.duplicate(true),"protected_once":protected_once}
+
+func _resolve_raid()->void:
+	var strength=_guard_strength()
+	var required=2 if difficulty=="hard" else 1
+	var protected=strength>=required
+	var loss={"food":0,"wood":0,"coins":0}
+	if protected:
+		protected_once=true
+		_event("Threat repelled","The staffed watch post protected the village supplies.")
+	else:
+		var impact=2 if difficulty=="easy" else (6 if difficulty=="hard" else 4)
+		if strength>0:impact=maxi(1,impact/2)
+		for key in loss:
+			var amount=impact/2 if key=="coins" else impact
+			loss[key]=mini(amount,int(resources[key]));resources[key]-=loss[key]
+		_event("Raid damage","The village lost %d food, %d wood and %d coins."%[loss.food,loss.wood,loss.coins])
+	last_raid={"day":day,"strength":strength,"required":required,"protected":protected,"loss":loss}
+
+func tick(seconds:float=1.0)->Array[Dictionary]:
+	var reports:Array[Dictionary]=[]
+	if not is_finite(seconds) or seconds<0 or seconds>DAY_SECONDS*5:return reports
+	accumulator+=seconds
+	while accumulator>=1.0:
+		accumulator-=1.0
+		var report=_second()
+		if not report.is_empty():reports.append(report)
+	return reports
+
+func step_day()->void:
+	tick(float(DAY_SECONDS-int(clock)))
+
+func _assign_jobs()->void:
+	# Stable assignments. Builders lead; farm/bakery outrank optional exports.
+	var jobs:Array[int]=[]
+	# Guards take a real defensive shift on raid days, trading away production labour.
+	if day%3==0:
+		for b in buildings:
+			if b.type=="guard_post" and b.complete and not b.upgrading:jobs.append(b.id)
+	for b in buildings:
+		b.workers=0
+		if not b.complete or b.upgrading:jobs.append(b.id)
+	# Every completed production site gets one slot before assigning extra farmers.
+	for kind in ["farm","bakery","lumber","quarry","market"]:
+		for b in buildings:
+			if b.type==kind and b.complete and not b.upgrading:jobs.append(b.id)
+	for b in buildings:
+		if b.type=="farm" and b.complete and not b.upgrading:jobs.append(b.id)
+	var index=0
+	for v in villagers:
+		if not v.alive:v.work_id=-1;continue
+		var new_id=jobs[index] if index<jobs.size() else -1
+		if new_id!=v.work_id:v.work_ticks=0
+		v.work_id=new_id
+		if new_id>=0:buildings[new_id].workers+=1
+		index+=1
+	# Existing cottages house actual residents, up to their capacity, in ID order.
+	var home_slots:Array[int]=[]
+	for b in buildings:
+		if b.type=="house" and b.complete:
+			for i in range(int(b.capacity)):home_slots.append(b.id)
+	var person=0
+	for v in villagers:
+		if not v.alive:continue
+		v.home_id=home_slots[person] if person<home_slots.size() else 0
+		person+=1
+	_dirty_jobs=false
+
+func _move_to(v:Dictionary,b:Dictionary)->bool:
+	var targets=_approach(b)
+	var path=_path(Vector2i(v.x,v.y),targets)
+	if path.is_empty():
+		v.state="Blocked"
+		return false
+	var target=path[-1]
+	v.target_x=target.x;v.target_y=target.y
+	if path.size()<=1:return true
+	v.x=path[1].x;v.y=path[1].y
+	v.state="Walking"
+	return false
+
+func _add_stock(good:String,amount:int)->int:
+	var added=mini(amount,maxi(0,int(storage_limits()[good])-int(resources[good])))
+	resources[good]+=added
+	return added
+
+func _produce(b:Dictionary)->void:
+	var extra=int(b.level)-1
+	match b.type:
+		"farm":_add_stock("grain",2+extra)
+		"lumber":_add_stock("wood",2+extra)
+		"quarry":_add_stock("stone",2+extra)
+		"bakery":
+			var amount=mini(2+extra,mini(int(resources.grain),maxi(0,int(storage_limits().food)-int(resources.food))))
+			resources.grain-=amount;resources.food+=amount
+		"market":
+			# Keep a minimum working stock; only export when entire coin payment fits.
+			if resources.wood>=8 and resources.coins<=int(storage_limits().coins)-(3+extra):
+				resources.wood-=2;resources.coins+=3+extra
+
+func _advance_worker(v:Dictionary)->void:
+	if not v.alive:return
+	var resting=clock>=48.0 or int(v.energy)<15
+	if resting or v.work_id<0:
+		var home=buildings[int(v.home_id)]
+		if _move_to(v,home):
+			v.state="Resting"
+			v.energy=mini(100,int(v.energy)+(5+int(home.level)-1 if home.type=="house" else 3))
+		return
+	var b=buildings[int(v.work_id)]
+	if not _move_to(v,b):return
+	v.energy=maxi(0,int(v.energy)-1)
+	if not b.complete or b.upgrading:
+		v.state="Building"
+		b.build_left=maxi(0,int(b.build_left)-1)
+		var total=6 if b.upgrading else int(TYPES[b.type].build_seconds)
+		b.progress=1.0-float(b.build_left)/float(maxi(1,total))
+		if b.build_left==0:
+			if b.upgrading:
+				b.level=2;b.upgrading=false
+				if b.type=="house":b.capacity+=2
+				_event("Upgrade complete",TYPES[b.type].title+" is now level 2.")
+			else:
+				b.complete=true
+				_event("Construction complete",TYPES[b.type].title+" is ready.")
+			b.progress=1.0;_dirty_jobs=true
+		return
+	v.state=String({"guard_post":"Guarding","farm":"Farming","bakery":"Baking","lumber":"Gathering","quarry":"Mining","market":"Trading"}.get(b.type,"Working"))
+	if b.type=="guard_post":return
+	v.work_ticks+=1
+	if int(v.work_ticks)>=4:
+		v.work_ticks=0
+		_produce(b)
+
+func _second()->Dictionary:
+	if _dirty_jobs:_assign_jobs()
+	for v in villagers:_advance_worker(v)
+	if _dirty_jobs:_assign_jobs()
+	elapsed+=1
+	clock+=1.0
+	if day%3==0 and clock==36.0:_resolve_raid()
+	var report:Dictionary={}
+	if clock>=DAY_SECONDS:
+		clock=0.0;day+=1;_dirty_jobs=true
+		if day%3==2:_event("Threat warning","A village raid is expected tomorrow at dusk. Staff a watch post.")
+		var fed=0
+		var hungry=0
+		for v in villagers:
+			if not v.alive:continue
+			if resources.food>0:
+				resources.food-=1;v.hunger=maxi(0,int(v.hunger)-25);fed+=1
+				v.health=mini(100,int(v.health)+3)
+			else:
+				v.hunger=mini(100,int(v.hunger)+35);hungry+=1
+				if v.hunger>=65:v.health=maxi(0,int(v.health)-15)
+			if v.health==0:
+				v.alive=false;v.state="Deceased";v.work_id=-1;_dirty_jobs=true
+		if hungry>0:_event("Food shortage","%d settlers missed a meal."%hungry)
+		report={"day":day-1,"fed":fed,"hungry":hungry,"resources":resources.duplicate()}
+		last_report=report.duplicate(true)
+	if objective().complete and not goal_celebrated:
+		goal_celebrated=true
+		_event("Hamlet founded","Your village has food, homes and a working bakery!")
+	return report
+
+func _event(title:String,detail:String)->void:
+	events.append({"day":day,"title":title,"detail":detail})
+	if events.size()>24:events.pop_front()
+
+func snapshot()->Dictionary:
+	return {"version":SAVE_VERSION,"seed":seed,"difficulty":difficulty,"protected_once":protected_once,"last_raid":last_raid.duplicate(true),"day":day,"clock":clock,"elapsed":elapsed,"accumulator":accumulator,"resources":resources.duplicate(true),"buildings":buildings.duplicate(true),"villagers":villagers.duplicate(true),"events":events.duplicate(true),"goal_celebrated":goal_celebrated,"last_report":last_report.duplicate(true),"dirty_jobs":_dirty_jobs}
+
+func _int_ok(v:Variant,lo:int,hi:int)->bool:
+	return typeof(v) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(v)) and floor(float(v))==float(v) and v>=lo and v<=hi
+
+func _finite_ok(v:Variant,lo:float,hi:float)->bool:
+	return typeof(v) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(v)) and v>=lo and v<=hi
+
+func restore(data:Dictionary)->bool:
+	# Use a temporary state and validate all data before replacing a live village.
+	if not _int_ok(data.get("version"),SAVE_VERSION,SAVE_VERSION) or not _int_ok(data.get("seed"),-2147483648,2147483647):return false
+	if data.get("difficulty") not in DIFFICULTIES or typeof(data.get("protected_once"))!=TYPE_BOOL or typeof(data.get("last_raid"))!=TYPE_DICTIONARY:return false
+	if not _int_ok(data.get("day"),1,1000000) or not _int_ok(data.get("clock"),0,DAY_SECONDS-1) or not _int_ok(data.get("elapsed"),0,60000000):return false
+	if int(data.elapsed)!=(int(data.day)-1)*DAY_SECONDS+int(data.clock) or not _finite_ok(data.get("accumulator"),0,0.999999999999):return false
+	if typeof(data.get("resources"))!=TYPE_DICTIONARY or data.resources.size()!=GOODS.size():return false
+	if typeof(data.get("buildings"))!=TYPE_ARRAY or data.buildings.is_empty() or data.buildings.size()>MAX_BUILDINGS:return false
+	if typeof(data.get("villagers"))!=TYPE_ARRAY or data.villagers.size()!=NAMES.size():return false
+	if typeof(data.get("events"))!=TYPE_ARRAY or data.events.size()>24 or typeof(data.get("goal_celebrated"))!=TYPE_BOOL or typeof(data.get("dirty_jobs"))!=TYPE_BOOL:return false
+	if typeof(data.get("last_report"))!=TYPE_DICTIONARY:return false
+	if not data.last_report.is_empty():
+		if not _int_ok(data.last_report.get("day"),1,int(data.day)) or not _int_ok(data.last_report.get("fed"),0,6) or not _int_ok(data.last_report.get("hungry"),0,6) or typeof(data.last_report.get("resources"))!=TYPE_DICTIONARY:return false
+		for key in GOODS:
+			if not _int_ok(data.last_report.resources.get(key),0,100000):return false
+	if not data.last_raid.is_empty():
+		var raid=data.last_raid
+		if not _int_ok(raid.get("day"),3,int(data.day)) or int(raid.day)%3!=0 or not _int_ok(raid.get("strength"),0,12) or not _int_ok(raid.get("required"),1,2) or typeof(raid.get("protected"))!=TYPE_BOOL or typeof(raid.get("loss"))!=TYPE_DICTIONARY:return false
+		if raid.day==data.day and data.clock<36:return false
+		if raid.required!=(2 if data.difficulty=="hard" else 1) or raid.protected!=(raid.strength>=raid.required):return false
+		for key in ["food","wood","coins"]:
+			if not _int_ok(raid.loss.get(key),0,6) or raid.protected and raid.loss[key]!=0:return false
+		if raid.protected and not data.protected_once:return false
+	if data.protected_once and (data.day<3 or data.last_raid.is_empty()):return false
+	if data.goal_celebrated and not data.protected_once:return false
+	var temp=_terrain(int(data.seed))
+	var occupied={}
+	var max_store=48
+	for i in range(data.buildings.size()):
+		var b=data.buildings[i]
+		if typeof(b)!=TYPE_DICTIONARY or not _int_ok(b.get("id"),i,i) or not TYPES.has(b.get("type")):return false
+		var spec=TYPES[b.type]
+		if not _int_ok(b.get("x"),0,WIDTH-1) or not _int_ok(b.get("y"),0,HEIGHT-1) or not _int_ok(b.get("width"),spec.width,spec.width) or not _int_ok(b.get("height"),spec.height,spec.height):return false
+		if b.x+b.width>WIDTH or b.y+b.height>HEIGHT:return false
+		if not _int_ok(b.get("level"),1,2) or typeof(b.get("complete"))!=TYPE_BOOL or typeof(b.get("upgrading"))!=TYPE_BOOL or not _finite_ok(b.get("progress"),0,1):return false
+		if not _int_ok(b.get("workers"),0,NAMES.size()) or not _int_ok(b.get("capacity"),spec.capacity+(2 if b.type=="house" and b.level==2 else 0),spec.capacity+(2 if b.type=="house" and b.level==2 else 0)) or not _int_ok(b.get("build_left"),0,20):return false
+		if i==0:
+			if b.type!="camp" or b.x!=10 or b.y!=7 or not b.complete or b.upgrading or b.level!=1:return false
+		elif b.type=="camp":return false
+		if b.upgrading:
+			if not b.complete or b.level!=1 or b.build_left<1 or b.build_left>6 or not is_equal_approx(float(b.progress),1.0-float(b.build_left)/6.0):return false
+		elif b.complete:
+			if b.build_left!=0 or not is_equal_approx(float(b.progress),1.0):return false
+		elif b.level!=1 or b.build_left<1 or b.build_left>spec.build_seconds or not is_equal_approx(float(b.progress),1.0-float(b.build_left)/float(spec.build_seconds)):return false
+		for yy in range(int(b.y),int(b.y+b.height)):
+			for xx in range(int(b.x),int(b.x+b.width)):
+				var point=Vector2i(xx,yy)
+				if occupied.has(point) or temp[yy*WIDTH+xx].terrain!="grass":return false
+				occupied[point]=true
+		if b.type=="storehouse" and b.complete:max_store+=32*int(b.level)
+	for key in GOODS:
+		var cap=999 if key=="coins" else max_store+(16 if key=="wood" else 0)
+		if not _int_ok(data.resources.get(key),0,cap):return false
+	for i in range(data.villagers.size()):
+		var v=data.villagers[i]
+		if typeof(v)!=TYPE_DICTIONARY or not _int_ok(v.get("id"),i,i) or v.get("name")!=NAMES[i]:return false
+		if not _int_ok(v.get("x"),0,WIDTH-1) or not _int_ok(v.get("y"),0,HEIGHT-1) or not _int_ok(v.get("target_x"),0,WIDTH-1) or not _int_ok(v.get("target_y"),0,HEIGHT-1):return false
+		if typeof(v.get("alive"))!=TYPE_BOOL:return false
+		if v.alive and (occupied.has(Vector2i(v.x,v.y)) or temp[int(v.y)*WIDTH+int(v.x)].terrain=="water"):return false
+		if not _int_ok(v.get("home_id"),0,data.buildings.size()-1) or not _int_ok(v.get("work_id"),-1,data.buildings.size()-1) or not _int_ok(v.get("work_ticks"),0,3):return false
+		var home=data.buildings[int(v.home_id)]
+		if not home.complete or home.type not in ["camp","house"]:return false
+		if typeof(v.get("alive"))!=TYPE_BOOL or v.get("state") not in ["Idle","Resting","Walking","Blocked","Building","Farming","Baking","Gathering","Mining","Trading","Guarding","Working","Deceased"]:return false
+		for key in ["energy","hunger","health"]:
+			if not _int_ok(v.get(key),0,100):return false
+		if (v.health==0)==v.alive:return false
+	for e in data.events:
+		if typeof(e)!=TYPE_DICTIONARY or not _int_ok(e.get("day"),1,int(data.day)) or typeof(e.get("title"))!=TYPE_STRING or typeof(e.get("detail"))!=TYPE_STRING or e.title.length()>100 or e.detail.length()>300:return false
+	# Validate geometry and actual access paths using temporary model, not live state.
+	var probe=get_script().new()
+	probe.tiles=temp
+	probe.buildings.assign(data.buildings)
+	var camp_access=probe._approach(probe.buildings[0])
+	if camp_access.is_empty():return false
+	var anchor=camp_access[0]
+	var expected_workers={}
+	var expected_home={}
+	for v in data.villagers:
+		if v.alive:
+			if probe._path(Vector2i(v.x,v.y),camp_access).is_empty():return false
+			expected_home[int(v.home_id)]=int(expected_home.get(int(v.home_id),0))+1
+			if v.work_id>=0:expected_workers[int(v.work_id)]=int(expected_workers.get(int(v.work_id),0))+1
+	for b in probe.buildings:
+		if probe._path(anchor,probe._approach(b)).is_empty():return false
+		if b.type=="lumber" and not probe._has_terrain_near(int(b.x),int(b.y),int(b.width),int(b.height),"forest"):return false
+		if b.type=="quarry" and not probe._has_terrain_near(int(b.x),int(b.y),int(b.width),int(b.height),"rock"):return false
+		if not data.dirty_jobs and int(b.workers)!=int(expected_workers.get(int(b.id),0)):return false
+		if int(expected_home.get(int(b.id),0))>int(b.capacity):return false
+	if data.goal_celebrated:
+		for kind in ["house","farm","bakery"]:
+			if probe._count_complete(kind)<1:return false
+	# Commit only now; normalize JSON's integral float representation.
+	seed=int(data.seed);difficulty=data.difficulty;protected_once=data.protected_once;last_raid=data.last_raid.duplicate(true)
+	if not last_raid.is_empty():
+		for key in ["day","strength","required"]:last_raid[key]=int(last_raid[key])
+		for key in ["food","wood","coins"]:last_raid.loss[key]=int(last_raid.loss[key])
+	day=int(data.day);clock=float(data.clock);elapsed=int(data.elapsed);accumulator=float(data.accumulator)
+	tiles=temp
+	resources={}
+	for key in GOODS:resources[key]=int(data.resources[key])
+	buildings.assign(data.buildings.duplicate(true))
+	for b in buildings:
+		for key in ["id","x","y","width","height","level","workers","capacity","build_left"]:b[key]=int(b[key])
+		b.progress=float(b.progress)
+	villagers.assign(data.villagers.duplicate(true))
+	for v in villagers:
+		for key in ["id","home_id","work_id","x","y","target_x","target_y","energy","hunger","health","work_ticks"]:v[key]=int(v[key])
+	events.assign(data.events.duplicate(true))
+	for e in events:e.day=int(e.day)
+	goal_celebrated=data.goal_celebrated
+	last_report=data.last_report.duplicate(true)
+	if not last_report.is_empty():
+		for key in ["day","fed","hungry"]:last_report[key]=int(last_report.get(key,0))
+		if typeof(last_report.get("resources"))==TYPE_DICTIONARY:
+			for key in GOODS:last_report.resources[key]=int(last_report.resources.get(key,0))
+	_dirty_jobs=data.dirty_jobs
+	return true

@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "repository": "Slavs109/little-blacksmith",
+  "target_branch": "fablestead-rebuild",
+  "inspected_commit": "6cc4df8ac2fa9d6c27d9a98c338d9462bdc6a31d",
+  "mode": "godot",
+  "markers": [
+    "project.godot",
+    "sim/world_sim.gd",
+    "ui/world_view.gd"
+  ],
+  "tasks": [
+    "animation",
+    "visual",
+    "world",
+    "assets",
+    "performance",
+    "playtest",
+    "ui"
+  ],
+  "default_task": "world",
+  "resource_allowlist": [
+    "godotengine/godot",
+    "gamedev-skills/awesome-gamedev-agent-skills"
+  ],
+  "scenario": "Fresh seed and actual free placement/construction, village production, defenses, save/reload; arm64 preview and matched 1280/1600 native visuals.",
+  "acceptance": "No old data overwrite, genuine paid build and upgrades, readable colorful original dimensional art, working defense consequences, real touch, native regression; physical Android separate.",
+  "native_test": "New WorldSim/fresh scene regressions, owner approval and Android device gates.",
+  "art_boundary": "Colorful original chunky orthographic 2.5D, no protected assets or exact copied Clash art/UI; owner approval of golden sample before scaling."
+}

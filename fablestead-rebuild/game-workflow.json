@@ -7,7 +7,12 @@
         "references": "docs/REFERENCE_REVIEW.md"
       },
       "owner_approval": "Hybrid village life + defense (recommended)",
-      "passed_commit": "uncommitted"
+      "passed_commit": "6cc4df8ac2fa9d6c27d9a98c338d9462bdc6a31d"
+    },
+    "prototype": {
+      "evidence": {
+        "build": "README.md"
+      }
     }
   }
 }

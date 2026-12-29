@@ -1,0 +1,152 @@
+{
+  "status": "lookdev only, exact owner approval and actual game review pending",
+  "records": {
+    "house": {
+      "path": "assets/lookdev/house.png",
+      "source_render_sha256": "8d37961fc1d0f55cfe2f29fa407ce17037485db7d0814191c72b6f8a0312a26d",
+      "sha256": "b5743118c226bc59f3d12a1206af25431a7ad26ff29531d5f5303c4eb5535080",
+      "size": [
+        388,
+        356
+      ],
+      "pivot": [
+        0.5,
+        0.9943820224719101
+      ],
+      "alpha_bbox": [
+        2,
+        2,
+        386,
+        354
+      ],
+      "origin_camera": "orthographic 3/4; approximate bottom center terrain pivot",
+      "source": "original native Blender authored geometry"
+    },
+    "camp": {
+      "path": "assets/lookdev/camp.png",
+      "source_render_sha256": "d58779a63db198663b5ad334223d8ef0ce9e8c83ca56f79ee0d69772dd2366f9",
+      "sha256": "e051a8df4ca48984895e1637319c0b89033430ad09a4a7312fe17507bb50d750",
+      "size": [
+        415,
+        332
+      ],
+      "pivot": [
+        0.5,
+        0.9939759036144579
+      ],
+      "alpha_bbox": [
+        2,
+        2,
+        413,
+        330
+      ],
+      "origin_camera": "orthographic 3/4; approximate bottom center terrain pivot",
+      "source": "original native Blender authored geometry"
+    },
+    "tree": {
+      "path": "assets/lookdev/tree.png",
+      "source_render_sha256": "e727ddfe15e1e59f83dba681274b063b089662696415e6a8be056940083fa2a6",
+      "sha256": "968771d7803bd6b6d88f35b2686e1be197b4b7d863b67fe77ff83fb594546873",
+      "size": [
+        277,
+        373
+      ],
+      "pivot": [
+        0.5,
+        0.9946380697050938
+      ],
+      "alpha_bbox": [
+        2,
+        2,
+        275,
+        371
+      ],
+      "origin_camera": "orthographic 3/4; approximate bottom center terrain pivot",
+      "source": "original native Blender authored geometry"
+    },
+    "villager": {
+      "path": "assets/lookdev/villager.png",
+      "source_render_sha256": "4ba4b8e04dd69bfd067751a686fdeff98101e99d4bce3ff3f7937fa61698ce5d",
+      "sha256": "a8f2cd2c7a638f17ee23039894de58ec325466139209e8056199ae56b4c31e43",
+      "size": [
+        121,
+        230
+      ],
+      "pivot": [
+        0.5,
+        0.991304347826087
+      ],
+      "alpha_bbox": [
+        2,
+        2,
+        119,
+        228
+      ],
+      "origin_camera": "orthographic 3/4; approximate bottom center terrain pivot",
+      "source": "CC0 original Sprite-studio peasant.glb at 7de9ce2078f1636b03102495f9079fac9a94ce7f; material roughness override; actual native idle pose"
+    },
+    "farm": {
+      "path": "assets/lookdev/farm.png",
+      "source_render_sha256": "5e3b6e087d64eb8377072169b3dc09ee0d538b29964bb9efb7d37398f0aa7932",
+      "sha256": "945ae201a2bc90f0857e791ebb39bc71429de47cdbec129b6cbb4c7576ce77f9",
+      "size": [
+        464,
+        279
+      ],
+      "pivot": [
+        0.5,
+        0.992831541218638
+      ],
+      "alpha_bbox": [
+        2,
+        2,
+        462,
+        277
+      ],
+      "origin_camera": "orthographic 3/4; approximate bottom center terrain pivot",
+      "source": "original native Blender authored geometry"
+    },
+    "guard_post": {
+      "path": "assets/lookdev/guard_post.png",
+      "source_render_sha256": "3096e143be9b378e2413ef2be41c8ff5ee0b7b2792c91d09012b38380059fecb",
+      "sha256": "6eed4626a532b681ff75d64317c4c340091051ba922f977c0fd3a3642f39ced1",
+      "size": [
+        344,
+        368
+      ],
+      "pivot": [
+        0.5,
+        0.9945652173913043
+      ],
+      "alpha_bbox": [
+        2,
+        2,
+        342,
+        366
+      ],
+      "origin_camera": "orthographic 3/4; same V2 golden camera/light/pipeline, approximate terrain pivot",
+      "source": "original editable native Blender authored geometry"
+    },
+    "bakery": {
+      "path": "assets/lookdev/bakery.png",
+      "source_render_sha256": "ad815527aa3249429d21ee269a5862440f97262f97f5c41c212ca6aad2e68257",
+      "sha256": "6f8e1c1ea85a92b50574315958ee1f1fdf912b539eb39f2b90e37ee5aa0b8fa8",
+      "size": [
+        386,
+        329
+      ],
+      "pivot": [
+        0.5,
+        0.993920972644377
+      ],
+      "alpha_bbox": [
+        2,
+        2,
+        384,
+        327
+      ],
+      "origin_camera": "orthographic 3/4; same V2 golden camera/light/pipeline, approximate terrain pivot",
+      "source": "original editable native Blender authored geometry"
+    }
+  }
+}
