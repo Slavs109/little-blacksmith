@@ -5,7 +5,6 @@
 *.p12
 *.keystore
 *.zip
-assets/studio/*.png
-assets/studio/*.png.import
-assets/studio/manifest.json
-assets/studio/extract_reviewed.py
+
+assets/studio/*
+!assets/studio/README.md

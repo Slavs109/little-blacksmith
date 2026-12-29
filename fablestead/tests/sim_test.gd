@@ -17,10 +17,10 @@ func totals(sim) -> Dictionary:
 func _initialize() -> void:
 	var a = Sim.new()
 	var b = Sim.new()
-	a.initialize(7)
-	b.initialize(7)
+	a.initialize(7,"mixed","normal",16,false)
+	b.initialize(7,"mixed","normal",16,false)
 	check(JSON.stringify(a.snapshot()) == JSON.stringify(b.snapshot()), "same seed deterministic")
-	b.initialize(8)
+	b.initialize(8,"mixed","normal",16,false)
 	check(JSON.stringify(a.snapshot()) != JSON.stringify(b.snapshot()), "different seed")
 	check(a.villagers.size()==16 and a.households.size()>0 and a.day==1 and a.season=="Spring","initial village")
 	for v in a.villagers:
@@ -46,23 +46,23 @@ func _initialize() -> void:
 	check(not a.restore(bad) and JSON.stringify(a.snapshot())==unchanged,"reject malformed without mutation")
 	bad = a.snapshot(); bad.households[0].members.append(bad.households[0].members[0])
 	check(not a.restore(bad),"reject duplicated membership")
-	var balanced=Sim.new();balanced.initialize(7)
-	var focused=Sim.new();focused.initialize(7);focused.set_policy("priority","food")
+	var balanced=Sim.new();balanced.initialize(7,"mixed","normal",16,false)
+	var focused=Sim.new();focused.initialize(7,"mixed","normal",16,false);focused.set_policy("priority","food")
 	check(focused.step_day().food_produced>balanced.step_day().food_produced,"food priority meaningful")
-	var wealthy=Sim.new();wealthy.initialize(7)
-	var taxed=Sim.new();taxed.initialize(7);taxed.set_policy("tax",30)
+	var wealthy=Sim.new();wealthy.initialize(7,"mixed","normal",16,false)
+	var taxed=Sim.new();taxed.initialize(7,"mixed","normal",16,false);taxed.set_policy("tax",30)
 	for i in range(5): wealthy.step_day();taxed.step_day()
 	check(taxed.resources.coins>wealthy.resources.coins,"tax retained in treasury")
 	for mode in Sim.ECONOMIES:
 		for difficulty in Sim.DIFFICULTIES:
-			a.initialize(7,mode,difficulty,16)
+			a.initialize(7,mode,difficulty,16,false)
 			var age = a.villagers[0].age
 			var years = 1
 			for i in range(48*years):
 				var pre = totals(a)
 				var report=a.step_day()
 				var post = totals(a)
-				check(post.food==pre.food+report.food_produced-report.meals,"food conserved across households")
+				check(post.food==pre.food+report.food_produced-report.meals-report.food_spoiled,"food conserved across households")
 				check(post.wood==pre.wood+report.wood_produced-2*report.tools_produced-report.heat_used,"wood conserved")
 				check(post.tools==pre.tools+report.tools_produced-report.exported_tools,"tools conserved")
 				check(post.coins==pre.coins+report.trade_income,"money conserved except explicit merchant exports")
@@ -78,7 +78,7 @@ func _initialize() -> void:
 			# Normal/Easy initial balanced stock must cover first winter.
 			if difficulty!="hard": check(alive==16,"normal/easy survives first year")
 	# Deliberately empty winter stores and disable adult production via age:
-	a.initialize(7,"shared","hard",16)
+	a.initialize(7,"shared","hard",16,false)
 	for i in range(36): a.step_day()
 	for v in a.villagers:
 		v.age=70; v.hunger=80; v.health=24
@@ -87,14 +87,14 @@ func _initialize() -> void:
 	check(shortage.hungry==16 and shortage.cold and a.villagers[0].health==16,"winter famine/cold actually changes health")
 	a.step_day(); a.step_day()
 	check(not a.villagers[0].alive and a.villagers[0].state=="Deceased","fatal needs consequence")
-	var frugal = Sim.new();frugal.initialize(7);frugal.set_policy("ration","frugal")
-	var generous = Sim.new();generous.initialize(7);generous.set_policy("ration","generous")
+	var frugal = Sim.new();frugal.initialize(7,"mixed","normal",16,false);frugal.set_policy("ration","frugal")
+	var generous = Sim.new();generous.initialize(7,"mixed","normal",16,false);generous.set_policy("ration","generous")
 	check(frugal.step_day().meals < generous.step_day().meals,"ration changes consumption")
 	for test_seed in range(1,11):
-		a.initialize(test_seed,"mixed","normal",16)
+		a.initialize(test_seed,"mixed","normal",16,false)
 		for i in range(48): a.step_day()
 		for v in a.villagers: check(v.alive,"balanced safety seed %d" % test_seed)
-	a.initialize(7,"mixed","normal",2000)
+	a.initialize(7,"mixed","normal",2000,false)
 	var started=Time.get_ticks_usec()
 	for i in range(48): a.step_day()
 	print("BENCHMARK: 2000 villagers 48 days ", (Time.get_ticks_usec()-started)/1000.0," ms (headless simulation only)")

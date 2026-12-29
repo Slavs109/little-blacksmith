@@ -11,14 +11,14 @@ const LEAF := Color("#4d7356")
 const GOLD := Color("#b58d53")
 const WARN := Color("#ae6650")
 const MAX_SAVE_BYTES := 2*1024*1024
-const RESOURCES := ["food","wood","tools","coins"]
+const RESOURCES := ["food","grain","wood","tools","coins"]
 const SPANISH := {
-	"Food":"Comida","Wood":"Madera","Tools":"Herramientas","Coins":"Monedas",
+	"Food":"Comida","Grain":"Grano","Wood":"Madera","Tools":"Herramientas","Coins":"Monedas",
 	"Spring":"Primavera","Summer":"Verano","Autumn":"Otoño","Winter":"Invierno",
-	"Farmer":"Agricultor","Woodcutter":"Leñador","Artisan":"Artesano","Merchant":"Comerciante","Homemaker":"Cuidador","Child":"Niño","Elder":"Mayor",
-	"Farming":"Cultivando","Tending stores":"Cuidando reservas","Gathering wood":"Leñando","Crafting":"Fabricando","Trading":"Comerciando","Playing":"Jugando","At home":"En casa","Eating":"Comiendo","Sleeping":"Durmiendo","Recovering":"Recuperándose","Deceased":"Fallecido","Resting":"Descansando",
+	"Farmer":"Agricultor","Forager":"Recolector","Gatherer":"Recolector","Miller":"Molinero","Woodcutter":"Leñador","Artisan":"Artesano","Merchant":"Comerciante","Homemaker":"Cuidador","Child":"Niño","Elder":"Mayor",
+	"Farming":"Cultivando","Foraging":"Recolectando","Gathering sticks":"Recolectando ramas","Milling grain":"Moliendo grano","Tending stores":"Cuidando reservas","Gathering wood":"Leñando","Crafting":"Fabricando","Trading":"Comerciando","Playing":"Jugando","At home":"En casa","Eating":"Comiendo","Sleeping":"Durmiendo","Recovering":"Recuperándose","Deceased":"Fallecido","Resting":"Descansando",
 	"Mixed":"Mixta","Private":"Privada","Shared":"Comunitaria","Easy":"Fácil","Normal":"Normal","Hard":"Difícil",
-	"Frugal":"Austera","Generous":"Generosa","Balanced":"Equilibrada","Trade":"Comercio","People":"Población","Policies":"Políticas","Market":"Mercado"
+	"Frugal":"Austera","Generous":"Generosa","Balanced":"Equilibrada","Trade":"Comercio","People":"Población","Policies":"Políticas","Market":"Mercado","Build":"Obras","Goals":"Metas"
 }
 var sim
 var view
@@ -32,6 +32,42 @@ var _date_label: Label
 var _date_sub: Label
 var _map_status: Label
 var _goal: Label
+var _goal_button: Button
+var _goal_progress: ProgressBar
+var _goal_focus_id := ""
+var _goal_ready := false
+var _reserve: Label
+var _zoom_label: Label
+var _build_list: OptionButton
+var _build_title: Label
+var _build_detail: Label
+var _build_cost: Label
+var _build_action: Button
+var _selected_site_id := ""
+var _selected_building_id := -1
+var _upgrade_list: OptionButton
+var _upgrade_title: Label
+var _upgrade_detail: Label
+var _upgrade_cost: Label
+var _upgrade_action: Button
+var _selected_upgrade_id := ""
+var _goal_rows: VBoxContainer
+var _goal_widgets := {}
+var _dilemma_overlay: Control
+var _dilemma_title: Label
+var _dilemma_detail: Label
+var _dilemma_expiry: Label
+var _dilemma_choices: Array[Dictionary] = []
+var _active_dilemma_id := ""
+var _dilemma_resume_speed := 0
+var _view_home: Button
+var audio
+var _settings_overlay: Control
+var _settings_resume_speed:=0
+var _audio_levels: Dictionary={"music":.40,"ambience":.55,"sfx":.70}
+var _reduced_motion:=false
+var _level_labels: Dictionary={}
+var _motion_toggle: CheckButton
 var _report: Label
 var _event: Label
 var _status: Label
@@ -39,7 +75,7 @@ var _language_button: Button
 var _speed_buttons := {}
 var _tab_buttons := {}
 var _panels := {}
-var _active_tab := "People"
+var _active_tab := "Build"
 var _resident_list: OptionButton
 var _resident_name: Label
 var _resident_meta: Label
@@ -76,14 +112,26 @@ func _ready() -> void:
 	_font_ui=load("res://assets/fonts/Lato-Regular.ttf") as Font
 	_font_title=load("res://assets/fonts/Lora-Bold.ttf") as Font
 	theme=_make_theme()
+	if ResourceLoader.exists("res://audio/village_audio.gd"):
+		var script=load("res://audio/village_audio.gd")
+		if script!=null:
+			audio=script.new()
+			add_child(audio)
+	_load_settings()
 	_build_ui()
+	view.reduced_motion=_reduced_motion
+	_apply_audio_levels()
 	sim=Simulation.new()
 	sim.initialize(7,"mixed","normal",16)
 	view.set_simulation(sim)
 	_refresh_roster()
-	set_speed(1)
+	# Founding is an intentional player-led opening. The player chooses their
+	# first actual construction before time begins, rather than consuming stock
+	# while reading the controls or leaving the phone unattended.
+	set_speed(0)
+	_show_tab("Build")
 	_refresh()
-	_status.text="Founding day • Tap a villager to inspect"
+	_status.text=_tr("Choose a home plot, build it, then start time.","Elige una parcela, construye una casa y activa el tiempo.")
 
 func _tr(en: String, es: String="") -> String:
 	return en if language=="en" else (es if es!="" else String(SPANISH.get(en,en)))
@@ -200,6 +248,8 @@ func _build_ui() -> void:
 	_build_sidebar(body)
 	_build_footer(column)
 	_build_new_overlay()
+	_build_dilemma_overlay()
+	_build_settings()
 
 func _build_header(column: VBoxContainer) -> void:
 	var header:=_panel(Color("#f9f3e4"),Color("#b9ac8d"),10)
@@ -207,7 +257,7 @@ func _build_header(column: VBoxContainer) -> void:
 	var row:=_hbox(9)
 	header.add_child(row)
 	var brand:=_vbox(1)
-	brand.custom_minimum_size.x=180
+	brand.custom_minimum_size.x=170
 	row.add_child(brand)
 	brand.add_child(_label("Fablestead",29,INK,true))
 	var subtitle:=_label("",14,MUTED)
@@ -216,7 +266,7 @@ func _build_header(column: VBoxContainer) -> void:
 	for resource: String in RESOURCES:
 		var card:=_panel(Color("#e6e3c9") if resource=="food" else Color("#eee5cc"),Color("#d7c9a5"),7)
 		card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		card.custom_minimum_size.x=111
+		card.custom_minimum_size.x=96
 		row.add_child(card)
 		var stack:=_vbox(0)
 		card.add_child(stack)
@@ -227,7 +277,7 @@ func _build_header(column: VBoxContainer) -> void:
 		stack.add_child(n)
 		_resource_values[resource]=n
 	var date:=_panel(Color("#dce5cb"),Color("#9aab86"),8)
-	date.custom_minimum_size.x=180
+	date.custom_minimum_size.x=164
 	row.add_child(date)
 	var stack:=_vbox(1)
 	date.add_child(stack)
@@ -272,17 +322,53 @@ func _build_map(body: HBoxContainer) -> void:
 	view.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	view.custom_minimum_size.y=300
 	view.villager_selected.connect(select_villager)
+	view.building_selected.connect(_select_building)
+	view.site_selected.connect(_select_site)
+	view.zoom_changed.connect(_zoom_indicator)
 	mapcol.add_child(view)
+	var controls:=_hbox(5)
+	mapcol.add_child(controls)
 	var hint:=_label("",14,MUTED)
-	_register(hint,"Tap a resident • Citizens choose their own work","Toca un habitante • Trabajo autónomo")
-	mapcol.add_child(hint)
+	_register(hint,"Drag • Pinch or +/− • Tap a plot to inspect","Arrastra • Pellizca o +/− • Toca parcela")
+	hint.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	hint.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	controls.add_child(hint)
+	var zoom_out:=_button("−","",41,35)
+	zoom_out.name="ZoomOut"
+	zoom_out.pressed.connect(func():view.zoom_by(1.0/1.22))
+	controls.add_child(zoom_out)
+	_zoom_label=_label("100%",15,INK)
+	_zoom_label.custom_minimum_size.x=48
+	_zoom_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	controls.add_child(_zoom_label)
+	var zoom_in:=_button("+","",41,35)
+	zoom_in.name="ZoomIn"
+	zoom_in.pressed.connect(func():view.zoom_by(1.22))
+	controls.add_child(zoom_in)
+	_view_home=_button("Center","Centro",71,35)
+	_view_home.pressed.connect(_focus_camp)
+	controls.add_child(_view_home)
 	var recap:=_panel(Color("#f7efd8"),Color("#c7b99a"),9)
 	left.add_child(recap)
 	var stack:=_vbox(3)
 	recap.add_child(stack)
-	_goal=_label("",17,LEAF,true)
+	var goalrow:=_hbox(5)
+	stack.add_child(goalrow)
+	_goal=_label("",16,LEAF,true)
 	_goal.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	stack.add_child(_goal)
+	_goal.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	goalrow.add_child(_goal)
+	_goal_button=_button("Goals","Metas",77,32)
+	_goal_button.name="QuickGoal"
+	_goal_button.pressed.connect(_quick_goal)
+	goalrow.add_child(_goal_button)
+	_goal_progress=ProgressBar.new()
+	_goal_progress.show_percentage=false
+	_goal_progress.custom_minimum_size.y=7
+	stack.add_child(_goal_progress)
+	_reserve=_label("",14,MUTED)
+	_reserve.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	stack.add_child(_reserve)
 	_report=_label("",15)
 	_report.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	stack.add_child(_report)
@@ -292,19 +378,20 @@ func _build_map(body: HBoxContainer) -> void:
 
 func _build_sidebar(body: HBoxContainer) -> void:
 	var side:=_panel()
-	side.custom_minimum_size.x=345
+	side.custom_minimum_size.x=358
 	body.add_child(side)
 	var layout:=_vbox(8)
 	side.add_child(layout)
-	var tabs:=_hbox(4)
-	layout.add_child(tabs)
-	for name: String in ["People","Policies","Market"]:
-		var b:=_button(name,"",0,42)
-		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		b.toggle_mode=true
-		b.pressed.connect(_show_tab.bind(name))
-		tabs.add_child(b)
-		_tab_buttons[name]=b
+	for names in [["Build","People","Policies"],["Market","Goals"]]:
+		var tabs:=_hbox(4)
+		layout.add_child(tabs)
+		for name:String in names:
+			var b:=_button(name,"",0,39)
+			b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+			b.toggle_mode=true
+			b.pressed.connect(_show_tab.bind(name))
+			tabs.add_child(b)
+			_tab_buttons[name]=b
 	var scroll:=ScrollContainer.new()
 	scroll.name="GovernorScroll"
 	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -314,6 +401,18 @@ func _build_sidebar(body: HBoxContainer) -> void:
 	var pages:=_vbox()
 	pages.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	scroll.add_child(pages)
+	var build:=_vbox(6)
+	build.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	pages.add_child(build)
+	_panels.Build=build
+	_build_construction(build)
+	var goals:=_vbox(6)
+	goals.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	pages.add_child(goals)
+	_panels.Goals=goals
+	_section(goals,"Village milestones","Metas de aldea")
+	_goal_rows=_vbox(6)
+	goals.add_child(_goal_rows)
 	var people:=_vbox(6)
 	people.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	pages.add_child(people)
@@ -329,7 +428,356 @@ func _build_sidebar(body: HBoxContainer) -> void:
 	pages.add_child(market)
 	_panels.Market=market
 	_build_market(market)
-	_show_tab("People")
+	_show_tab("Build")
+
+func _resource_phrase(cost: Dictionary,mark_missing:=false) -> String:
+	var items:=PackedStringArray()
+	for key in cost:
+		var amount:=int(cost[key])
+		var text:="%d %s"%[amount,_tr(String(key).capitalize()).to_lower()]
+		if mark_missing and sim!=null and int(sim.resources.get(key,0))<amount:
+			text+=" ("+_tr("short","faltan")+" "+str(amount-int(sim.resources.get(key,0)))+")"
+		items.append(text)
+	return " · ".join(items) if not items.is_empty() else _tr("No cost","Sin coste")
+
+func _site_name(row: Dictionary) -> String:
+	if language=="en":return String(row.get("title",row.get("id","Plot")))
+	var kind:=String(row.get("type",""))
+	var spanish:Dictionary={"house":"Casa","farm":"Campo","lumber":"Bosque","workshop":"Taller","market":"Mercado","granary":"Granero","mill":"Molino","road":"Camino","well":"Pozo","service":"Servicio","scout":"Explorar bosque"}
+	var name:=String(spanish.get(kind,row.get("title","Parcela")))
+	if kind=="house":name+=" "+str(int(String(row.get("id","house_0")).get_slice("_",1))+1)
+	return name
+
+func _site_detail(row: Dictionary) -> String:
+	var original:=String(row.get("detail",""))
+	if language=="en":return original
+	var kind:=String(row.get("type",""))
+	return String({"house":"Aloja una familia; protege a sus habitantes.","farm":"Produce comida y grano con trabajo real.","lumber":"Recoge madera para construcción y calefacción.","workshop":"Transforma madera en herramientas.","market":"Permite comercio y trabajo mercantil.","granary":"Protege reservas y reduce pérdidas.","mill":"Convierte grano en comida con molineros.","well":"Mejora la recuperación diaria de salud con agua limpia.","road":"Ambos tramos protegen las entregas de grano.","scout":"Envia suministros para descubrir un alijo del bosque una sola vez."}.get(kind,original+" (EN)"))
+
+func _build_construction(v:VBoxContainer) -> void:
+	_section(v,"Found & build","Fundación y obras")
+	var note:=_label("",14,MUTED)
+	_register(note,"Choose a planned plot. Build only after reviewing costs.","Elige una parcela. Revisa costes antes de construir.")
+	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(note)
+	_build_list=OptionButton.new()
+	_build_list.name="BuildPlots"
+	_build_list.custom_minimum_size.y=42
+	_build_list.item_selected.connect(func(index:int):
+		var id:=String(_build_list.get_item_metadata(index))
+		_select_site(id)
+		_locate_site()
+	)
+	v.add_child(_build_list)
+	_build_title=_label("",19,INK,true)
+	_build_title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_build_title)
+	_build_detail=_label("",15,MUTED)
+	_build_detail.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_build_detail)
+	_build_cost=_label("",15,INK)
+	_build_cost.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_build_cost)
+	var row:=_hbox(5)
+	v.add_child(row)
+	var locate:=_button("Locate","Localizar",90,42)
+	locate.name="LocatePlot"
+	locate.pressed.connect(_locate_site)
+	row.add_child(locate)
+	_build_action=_button("Build","Construir",0,42)
+	_build_action.name="BuildSelectedPlot"
+	_build_action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	_build_action.pressed.connect(_construct)
+	row.add_child(_build_action)
+	v.add_child(HSeparator.new())
+	_section(v,"Settlement improvements","Mejoras de aldea")
+	_upgrade_list=OptionButton.new()
+	_upgrade_list.name="AvailableUpgrades"
+	_upgrade_list.custom_minimum_size.y=42
+	_upgrade_list.item_selected.connect(func(index:int):
+		_selected_upgrade_id=String(_upgrade_list.get_item_metadata(index))
+		_refresh_construction()
+	)
+	v.add_child(_upgrade_list)
+	_upgrade_title=_label("",18,INK,true)
+	_upgrade_title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_upgrade_title)
+	_upgrade_detail=_label("",15,MUTED)
+	_upgrade_detail.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_upgrade_detail)
+	_upgrade_cost=_label("",15,INK)
+	_upgrade_cost.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_upgrade_cost)
+	_upgrade_action=_button("Upgrade","Mejorar",0,43)
+	_upgrade_action.name="UpgradeSelectedBuilding"
+	_upgrade_action.pressed.connect(_buy_upgrade)
+	v.add_child(_upgrade_action)
+	var chain:=_label("",14,MUTED)
+	_register(chain,"Production: crop → grain → mill → food. Wood → workshop → tools.","Producción: cultivo → grano → molino → comida. Madera → taller → herramientas.")
+	chain.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(chain)
+
+func _current_site() -> Dictionary:
+	if sim==null or not sim.has_method("build_options"):return {}
+	for row:Dictionary in sim.build_options():
+		if String(row.id)==_selected_site_id and not bool(row.get("built",false)):return row
+	return {}
+
+func _select_site(id:String) -> void:
+	_selected_site_id=id
+	_selected_building_id=-1
+	view.selected_site=id
+	view.selected_building=-1
+	view.show_plots(true)
+	_show_tab("Build")
+	_refresh_construction()
+	view.queue_redraw()
+
+func _locate_site() -> void:
+	var row:=_current_site()
+	if not row.is_empty():
+		view.focus_world(Vector2(float(row.x),float(row.y)),maxf(zoom_value(),.82))
+		_status.text=_tr("Plot selected. Confirm Build to spend resources.","Parcela seleccionada. Confirma Construir para gastar recursos.")
+
+func zoom_value()->float:
+	return view.zoom if is_instance_valid(view) else 1.0
+
+func _focus_camp()->void:
+	if sim==null:return
+	for b:Dictionary in sim.buildings:
+		if b.type=="camp":
+			view.focus_world(Vector2(float(b.x),float(b.y)),1.0)
+			return
+	view.focus_world(Vector2(6,4),1.0)
+
+func _zoom_indicator(value:float)->void:
+	if is_instance_valid(_zoom_label):_zoom_label.text="%d%%"%roundi(value*100.0)
+
+func _construct() -> void:
+	var row:=_current_site()
+	if row.is_empty() or not bool(row.get("available",false)):
+		_status.text=_tr("Plot or supplies unavailable.","Parcela o suministros no disponibles.")
+		_sound("blocked")
+		return
+	if sim.build_site(String(row.id)):
+		_status.text=_tr("Construction complete: ","Construcción terminada: ")+_site_name(row)
+		_sound("build_stone" if row.type in ["road","well"] else ("reward" if row.type=="scout" else "build_wood"))
+		for b:Dictionary in sim.buildings:
+			if String(b.get("site_id",""))==String(row.id):
+				_selected_building_id=int(b.id)
+				_selected_upgrade_id=String(b.type) if b.type in ["workshop","market","granary"] else "building_%d"%int(b.id)
+				view.selected_building=int(b.id)
+				break
+		_selected_site_id=""
+		view.selected_site=""
+		view.sync_sites()
+		view.sync_people()
+		_refresh()
+	else:
+		_status.text=_tr("Construction rejected. Resources unchanged.","Construcción rechazada. Recursos sin cambios.")
+		_sound("blocked")
+		_refresh_construction()
+
+func _upgrade_name(row:Dictionary)->String:
+	if language=="en":return String(row.get("title","Upgrade"))
+	var key:=String(row.get("id",""))
+	if String(row.get("type",""))=="house":return "Mejorar vivienda"
+	if String(row.get("type",""))=="farm":return "Mejorar campo"
+	return String({"granary":"Granero reforzado","workshop":"Banco de herrero","market":"Puesto comercial"}.get(key,row.get("title","Mejora")))
+
+func _upgrade_detail_text(row:Dictionary)->String:
+	var original:=String(row.get("detail",""))
+	if language=="en":return original
+	# Numeric level consequences stay verbatim when not fully translated.
+	return original+" (EN)"
+
+func _current_upgrade()->Dictionary:
+	if sim==null or not sim.has_method("upgrades"):return {}
+	for row:Dictionary in sim.upgrades():
+		if String(row.id)==_selected_upgrade_id:return row
+	return {}
+
+func _select_building(id:int)->void:
+	if sim==null or id<0 or id>=sim.buildings.size():return
+	_selected_building_id=id
+	_selected_site_id=""
+	view.selected_site=""
+	view.selected_building=id
+	_show_tab("Build")
+	var upgrade:Dictionary=sim.building_upgrade(id) if sim.has_method("building_upgrade") else {}
+	_selected_upgrade_id=String(upgrade.get("id",""))
+	if _selected_upgrade_id=="" and sim.buildings[id].type in ["workshop","market","granary"]:
+		_selected_upgrade_id=String(sim.buildings[id].type)
+	_refresh_construction()
+	view.queue_redraw()
+
+func _buy_upgrade()->void:
+	var row:=_current_upgrade()
+	if row.is_empty() or not bool(row.get("available",false)):return
+	if sim.buy_upgrade(String(row.id)):
+		_status.text=_tr("Improvement complete: ","Mejora terminada: ")+_upgrade_name(row)
+		_sound("upgrade")
+		view.queue_redraw()
+		_refresh()
+	else:
+		_status.text=_tr("Improvement rejected. Resources unchanged.","Mejora rechazada. Recursos sin cambios.")
+		_sound("blocked")
+		_refresh_construction()
+
+func _set_dynamic_options(control:OptionButton,rows:Array,selected:String,title_kind:String)->String:
+	# Avoid recreating an open dropdown every simulation tick. Update labels and
+	# choices only when list identity or desired display actually changes.
+	var labels:=PackedStringArray()
+	var ids:=PackedStringArray()
+	for row:Dictionary in rows:
+		ids.append(String(row.id))
+		var title:=_site_name(row) if title_kind=="site" else _upgrade_name(row)
+		if title_kind=="upgrade":title+=" · "+str(int(row.get("level",0)))+"/"+str(int(row.get("max_level",0)))
+		labels.append(title)
+	var same:=control.item_count==rows.size()
+	if same:
+		for i in rows.size():
+			if String(control.get_item_metadata(i))!=ids[i] or control.get_item_text(i)!=labels[i]:same=false;break
+	if not same:
+		control.clear()
+		for i in rows.size():
+			control.add_item(labels[i])
+			control.set_item_metadata(i,ids[i])
+	if rows.is_empty():
+		control.disabled=true
+		return ""
+	control.disabled=false
+	var index:=ids.find(selected)
+	if index<0:index=0
+	if control.selected!=index:control.select(index)
+	return ids[index]
+
+func _refresh_construction()->void:
+	if sim==null or not is_instance_valid(_build_list):return
+	var sites:Array=[]
+	if sim.has_method("build_options"):
+		for site:Dictionary in sim.build_options():
+			if not bool(site.get("built",false)):sites.append(site)
+	_selected_site_id=_set_dynamic_options(_build_list,sites,_selected_site_id,"site")
+	var row:=_current_site()
+	if row.is_empty():
+		_build_title.text=_tr("No vacant planned plots","Sin parcelas disponibles")
+		_build_detail.text=""
+		_build_cost.text=""
+		_build_action.disabled=true
+	else:
+		_build_title.text=_site_name(row)
+		_build_detail.text=_site_detail(row)
+		_build_cost.text=_tr("Cost: ","Coste: ")+_resource_phrase(row.get("cost",{}),true)
+		_build_action.disabled=not bool(row.get("available",false))
+		if _selected_building_id<0:view.selected_site=String(row.id)
+	var upgrades:Array=[]
+	if sim.has_method("upgrades"):
+		upgrades=sim.upgrades()
+	_selected_upgrade_id=_set_dynamic_options(_upgrade_list,upgrades,_selected_upgrade_id,"upgrade")
+	var u:=_current_upgrade()
+	if u.is_empty():
+		_upgrade_title.text=_tr("Inspect a built structure","Inspecciona una estructura")
+		_upgrade_detail.text=_tr("Construction unlocks meaningful improvements.","Construir desbloquea mejoras reales.")
+		_upgrade_cost.text=""
+		_upgrade_action.disabled=true
+	else:
+		_upgrade_title.text=_upgrade_name(u)+" · "+_tr("Lv.","Nv.")+str(int(u.get("level",0)))+"/"+str(int(u.get("max_level",0)))
+		_upgrade_detail.text=_upgrade_detail_text(u)
+		_upgrade_cost.text=_tr("Complete","Completa") if int(u.get("level",0))>=int(u.get("max_level",1)) else _tr("Cost: ","Coste: ")+_resource_phrase(u.get("cost",{}),true)
+		_upgrade_action.disabled=not bool(u.get("available",false))
+
+func _goal_name(row:Dictionary)->String:
+	if language=="en":return String(row.get("title","Milestone"))
+	return String({"reserve":"Llenar la despensa","improve":"Fortalecer la aldea","winter":"Sobrevivir al primer invierno"}.get(String(row.id),row.get("title","Meta")))
+
+func _goal_detail(row:Dictionary)->String:
+	if language=="en":return String(row.get("detail",""))
+	return String({"reserve":"Almacena 8 días de comida pública.","improve":"Completa una mejora de la aldea.","winter":"Conserva al 80% de los habitantes originales durante el invierno."}.get(String(row.id),String(row.get("detail",""))+" (EN)"))
+
+func _claim_goal(id:String)->void:
+	if sim.has_method("claim_goal") and sim.claim_goal(id):
+		_status.text=_tr("Milestone reward collected.","Recompensa de meta recogida.")
+		_sound("reward")
+		_refresh()
+
+func _quick_goal()->void:
+	if _goal_focus_id=="founding_home":
+		_show_tab("Build")
+		if sim.has_method("build_options"):
+			for row:Dictionary in sim.build_options():
+				if row.type=="house" and not bool(row.get("built",false)):
+					_select_site(String(row.id))
+					_locate_site()
+					break
+		return
+	if _goal_ready and _goal_focus_id!="":
+		_claim_goal(_goal_focus_id)
+	else:
+		_show_tab("Goals")
+
+func _goal_widget(id:String)->Dictionary:
+	if _goal_widgets.has(id):return _goal_widgets[id]
+	var card:=_panel(Color("#ece5ce"),Color("#cabc97"),7)
+	_goal_rows.add_child(card)
+	var stack:=_vbox(3)
+	card.add_child(stack)
+	var title:=_label("",18,INK,true)
+	title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	stack.add_child(title)
+	var detail:=_label("",14,MUTED)
+	detail.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	stack.add_child(detail)
+	var progress:=ProgressBar.new()
+	progress.show_percentage=false
+	progress.custom_minimum_size.y=9
+	stack.add_child(progress)
+	var reward:=_label("",14,INK)
+	reward.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	stack.add_child(reward)
+	var action:=Button.new()
+	action.custom_minimum_size.y=38
+	action.name="Claim_"+id
+	action.pressed.connect(_claim_goal.bind(id))
+	stack.add_child(action)
+	var row:={"card":card,"title":title,"detail":detail,"progress":progress,"reward":reward,"action":action}
+	_goal_widgets[id]=row
+	return row
+
+func _refresh_goals()->void:
+	if sim==null or not is_instance_valid(_goal_rows):return
+	var goals:Array=sim.goals() if sim.has_method("goals") else []
+	var active:Dictionary={}
+	for g:Dictionary in goals:
+		var w:=_goal_widget(String(g.id))
+		w.title.text=_goal_name(g)+" · %d/%d"%[int(g.current),int(g.target)]
+		w.detail.text=_goal_detail(g)
+		w.progress.max_value=maxf(1.0,float(g.target))
+		w.progress.value=float(g.current)
+		w.reward.text=_tr("Reward: ","Premio: ")+_resource_phrase(g.get("reward",{}))
+		w.action.text=_tr("Collected","Recogida") if bool(g.claimed) else (_tr("Claim reward","Recoger premio") if bool(g.complete) else _tr("In progress","En curso"))
+		w.action.disabled=bool(g.claimed) or not bool(g.complete)
+		if not bool(g.claimed) and (active.is_empty() or (bool(g.complete) and not bool(active.complete))):active=g
+	_goal_ready=not active.is_empty() and bool(active.complete)
+	_goal_focus_id=String(active.get("id",""))
+	if active.is_empty():
+		_goal.text=_tr("Milestones complete","Metas completadas") if not goals.is_empty() else _tr("Founding objective • Build a home","Objetivo inicial • Construir casa")
+		_goal_progress.max_value=1
+		_goal_progress.value=1 if not goals.is_empty() else 0
+	else:
+		_goal.text=_goal_name(active)+" · %d/%d"%[int(active.current),int(active.target)]
+		_goal_progress.max_value=maxf(1.0,float(active.target))
+		_goal_progress.value=float(active.current)
+	_goal_button.text=_tr("Claim","Premio") if _goal_ready else _tr("Goals","Metas")
+	# A clear first action is derived from the real settlement, not an extra
+	# fictional reward or hidden scripted objective.
+	if bool(sim.founding) and not sim.buildings.any(func(b):return b.type=="house"):
+		_goal_focus_id="founding_home"
+		_goal_ready=false
+		_goal.text=_tr("First shelter · 0/1 homes","Primer refugio · 0/1 casas")
+		_goal_progress.max_value=1
+		_goal_progress.value=0
+		_goal_button.text=_tr("Build","Obras")
 
 func _build_people(v: VBoxContainer) -> void:
 	_section(v,"Village register","Registro de aldea")
@@ -435,7 +883,7 @@ func _build_market(v: VBoxContainer) -> void:
 	_register(note,"Buy supplies or sell surplus from communal stock.","Compra suministros o vende excedentes comunales.")
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(note)
-	_trade_resource=_option(["food","wood","tools"],["Food","Wood","Tools"])
+	_trade_resource=_option(["food","grain","wood","tools"],["Food","Grain","Wood","Tools"])
 	_trade_resource.name="TradeResource"
 	_trade_resource.item_selected.connect(func(_index:int):_refresh_trade())
 	v.add_child(_trade_resource)
@@ -485,6 +933,10 @@ func _build_footer(column: VBoxContainer) -> void:
 	b.name="NewSeedButton"
 	b.pressed.connect(_show_new)
 	row.add_child(b)
+	var settings:=_button("Settings","Ajustes",88)
+	settings.name="SettingsButton"
+	settings.pressed.connect(_show_settings)
+	row.add_child(settings)
 	_language_button=_button("ES","",51)
 	_language_button.name="LanguageButton"
 	_language_button.pressed.connect(func():set_language("es" if language=="en" else "en"))
@@ -547,6 +999,206 @@ func _build_new_overlay() -> void:
 	row.add_child(confirm)
 	_new_overlay.hide()
 
+func _notification(what:int)->void:
+	# Simulation pause does not mute feedback or the paper-craft ambience;
+	# native application lifecycle pause does.
+	if what==NOTIFICATION_APPLICATION_PAUSED and is_instance_valid(audio) and audio.has_method("set_paused"):audio.set_paused(true)
+	elif what==NOTIFICATION_APPLICATION_RESUMED and is_instance_valid(audio) and audio.has_method("set_paused"):audio.set_paused(false)
+
+func _sound(cue:String)->void:
+	if is_instance_valid(audio) and audio.has_method("play"):audio.play(StringName(cue))
+
+func _load_settings()->void:
+	var config:=ConfigFile.new()
+	if config.load("user://fablestead_settings.cfg")==OK:
+		for key in _audio_levels:
+			var v:Variant=config.get_value("audio",key,_audio_levels[key])
+			if typeof(v) in [TYPE_FLOAT,TYPE_INT] and is_finite(float(v)):_audio_levels[key]=clampf(float(v),0,1)
+		_reduced_motion=bool(config.get_value("access","reduced_motion",false))
+
+func _save_settings()->void:
+	var config:=ConfigFile.new()
+	for key in _audio_levels:config.set_value("audio",key,_audio_levels[key])
+	config.set_value("access","reduced_motion",_reduced_motion)
+	config.save("user://fablestead_settings.cfg")
+
+func _apply_audio_levels()->void:
+	if is_instance_valid(audio) and audio.has_method("set_levels"):
+		audio.set_levels(float(_audio_levels.music),float(_audio_levels.ambience),float(_audio_levels.sfx))
+
+func _build_settings()->void:
+	_settings_overlay=Control.new()
+	_settings_overlay.name="VillageSettings"
+	_settings_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_settings_overlay.mouse_filter=Control.MOUSE_FILTER_STOP
+	add_child(_settings_overlay)
+	var shade:=ColorRect.new()
+	shade.color=Color(.12,.23,.18,.65)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_settings_overlay.add_child(shade)
+	var center:=CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_settings_overlay.add_child(center)
+	var panel:=_panel(PAPER,GOLD,18)
+	panel.custom_minimum_size.x=460
+	center.add_child(panel)
+	var stack:=_vbox(10)
+	panel.add_child(stack)
+	_section(stack,"Sound & accessibility","Sonido y accesibilidad")
+	var names:={"music":["Music","Música"],"ambience":["Ambience","Ambiente"],"sfx":["Effects","Efectos"]}
+	for category:String in ["music","ambience","sfx"]:
+		var row:=_hbox()
+		stack.add_child(row)
+		var l:=_label("",18)
+		_register(l,names[category][0],names[category][1])
+		l.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		row.add_child(l)
+		var value:=_label("%d%%"%roundi(float(_audio_levels[category])*100),18,INK,true)
+		row.add_child(value)
+		_level_labels[category]=value
+		var slider:=HSlider.new()
+		slider.name="Volume_"+category
+		slider.min_value=0
+		slider.max_value=1
+		slider.step=.05
+		slider.value=_audio_levels[category]
+		slider.custom_minimum_size.y=36
+		slider.editable=is_instance_valid(audio)
+		slider.value_changed.connect(func(v:float):
+			_audio_levels[category]=v
+			_level_labels[category].text="%d%%"%roundi(v*100)
+			_apply_audio_levels()
+		)
+		stack.add_child(slider)
+	if not is_instance_valid(audio):
+		var note:=_label("",14,WARN)
+		_register(note,"Audio module unavailable in this source build.","Módulo de sonido no disponible en esta versión.")
+		note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		stack.add_child(note)
+	_motion_toggle=CheckButton.new()
+	_register(_motion_toggle,"Reduced decorative motion","Reducir animación decorativa")
+	_motion_toggle.button_pressed=_reduced_motion
+	_motion_toggle.custom_minimum_size.y=40
+	_motion_toggle.toggled.connect(func(enabled:bool):
+		_reduced_motion=enabled
+		view.reduced_motion=enabled
+		view.queue_redraw()
+	)
+	stack.add_child(_motion_toggle)
+	var close:=_button("Done","Listo",0,44)
+	close.pressed.connect(_close_settings)
+	stack.add_child(close)
+	_settings_overlay.hide()
+
+func _show_settings()->void:
+	_settings_resume_speed=speed
+	set_speed(0)
+	_settings_overlay.show()
+
+func _close_settings()->void:
+	_save_settings()
+	_settings_overlay.hide()
+	set_speed(_settings_resume_speed)
+
+func _build_dilemma_overlay()->void:
+	_dilemma_overlay=Control.new()
+	_dilemma_overlay.name="VillageDilemma"
+	_dilemma_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_dilemma_overlay.mouse_filter=Control.MOUSE_FILTER_STOP
+	add_child(_dilemma_overlay)
+	var shade:=ColorRect.new()
+	shade.color=Color(.12,.23,.18,.65)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_dilemma_overlay.add_child(shade)
+	var center:=CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_dilemma_overlay.add_child(center)
+	var panel:=_panel(PAPER,GOLD,18)
+	panel.custom_minimum_size.x=760
+	center.add_child(panel)
+	var stack:=_vbox(8)
+	panel.add_child(stack)
+	var kicker:=_label("",14,MUTED)
+	_register(kicker,"VILLAGE DECISION · TIME PAUSED","DECISIÓN DE ALDEA · TIEMPO EN PAUSA")
+	stack.add_child(kicker)
+	_dilemma_title=_label("",28,INK,true)
+	_dilemma_title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	stack.add_child(_dilemma_title)
+	_dilemma_detail=_label("",17,MUTED)
+	_dilemma_detail.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	stack.add_child(_dilemma_detail)
+	_dilemma_expiry=_label("",15,LEAF)
+	stack.add_child(_dilemma_expiry)
+	var cards:=_hbox(7)
+	stack.add_child(cards)
+	for i in 3:
+		var card:=_panel(PALE,Color("#c7b99a"),9)
+		card.custom_minimum_size.x=225
+		card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		cards.add_child(card)
+		var column:=_vbox(7)
+		card.add_child(column)
+		var label:=_label("",18,INK,true)
+		label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		column.add_child(label)
+		var detail:=_label("",16,MUTED)
+		detail.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		detail.size_flags_vertical=Control.SIZE_EXPAND_FILL
+		column.add_child(detail)
+		var cost:=_label("",15,INK)
+		cost.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+		column.add_child(cost)
+		var button:=Button.new()
+		button.custom_minimum_size.y=44
+		button.pressed.connect(_resolve_dilemma.bind(i))
+		column.add_child(button)
+		_dilemma_choices.append({"card":card,"label":label,"detail":detail,"cost":cost,"button":button,"id":""})
+	_dilemma_overlay.hide()
+
+func _refresh_dilemma()->void:
+	if sim==null or not is_instance_valid(_dilemma_overlay) or not sim.has_method("dilemma"):return
+	var event:Dictionary=sim.dilemma()
+	if event.is_empty():
+		_active_dilemma_id=""
+		_dilemma_overlay.hide()
+		return
+	if _new_overlay.visible:return
+	var id:=String(event.get("id",""))+":"+str(event.get("day",sim.day))
+	if id!=_active_dilemma_id or not _dilemma_overlay.visible:
+		_active_dilemma_id=id
+		_dilemma_resume_speed=speed
+		set_speed(0)
+		_dilemma_overlay.show()
+		_sound("event")
+	_dilemma_title.text=String(event.get("title","Village event"))+(" (EN)" if language=="es" else "")
+	_dilemma_detail.text=String(event.get("detail",""))
+	_dilemma_expiry.text=_tr("Decide by day ","Decide antes del día ")+str(int(event.get("expires_day",sim.day)))+_tr(" · No automatic choice"," · Sin elección automática")
+	var choices:Array=event.get("choices",[])
+	for i in _dilemma_choices.size():
+		var w:Dictionary=_dilemma_choices[i]
+		w.card.visible=i<choices.size()
+		if i>=choices.size():continue
+		var c:Dictionary=choices[i]
+		w.id=String(c.id)
+		w.label.text=String(c.get("label",""))
+		w.detail.text=String(c.get("detail",""))
+		w.cost.text=_tr("Cost: ","Coste: ")+_resource_phrase(c.get("cost",{}),true)
+		w.button.text=_tr("Decline","Rechazar") if w.id=="decline" else _tr("Choose","Elegir")
+		w.button.disabled=not bool(c.get("available",false))
+
+func _resolve_dilemma(index:int)->void:
+	if index<0 or index>=_dilemma_choices.size():return
+	var w:Dictionary=_dilemma_choices[index]
+	if not w.button.disabled and sim.has_method("resolve_dilemma") and sim.resolve_dilemma(String(w.id)):
+		_dilemma_overlay.hide()
+		_active_dilemma_id=""
+		set_speed(_dilemma_resume_speed)
+		_status.text=_tr("Village decision enacted.","Decisión de aldea aplicada.")
+		_sound("tap")
+		_refresh()
+	else:
+		_refresh_dilemma()
+
 func set_speed(rate: int) -> void:
 	if rate not in [0,1,4]: return
 	speed=rate
@@ -567,8 +1219,9 @@ func _process(delta: float) -> void:
 	var reports: Array=sim.tick(_tick_clock)
 	_tick_clock=0.0
 	if not reports.is_empty():
-		# On every actual daily report, re-read the simulation's workforce.
+		# Actual new residents and construction outcomes update native views.
 		_refresh_roster()
+		view.sync_sites()
 	view.sync_people()
 	_refresh()
 
@@ -578,6 +1231,7 @@ func _show_tab(name: String) -> void:
 	for tab in _panels:
 		_panels[tab].visible=(tab==name)
 		_tab_buttons[tab].set_pressed_no_signal(tab==name)
+	if is_instance_valid(view):view.show_plots(name=="Build")
 
 func select_villager(id: int) -> void:
 	if sim==null or id<0 or id>=sim.villagers.size():
@@ -616,20 +1270,26 @@ func _refresh_clock() -> void:
 func _refresh() -> void:
 	if sim==null: return
 	for resource in RESOURCES:
-		_resource_values[resource].text=str(int(sim.resources[resource]))
+		_resource_values[resource].text=str(int(sim.resources.get(resource,0)))
 	_refresh_clock()
+	if is_instance_valid(audio) and audio.has_method("set_environment"):
+		audio.set_environment(clampf(sin((float(sim.hour)-6.0)*PI/12.0),0,1))
 	var population:=0
 	for v: Dictionary in sim.villagers:
 		population+=int(bool(v.alive))
-	_map_status.text="%d %s · %d %s"%[population,_tr("residents","habitantes"),sim.households.size(),_tr("homes","hogares")]
+	var housed:=0
+	for hh:Dictionary in sim.households:
+		if int(hh.get("home",-1))>=0:housed+=1
+	_map_status.text="%d %s · %d/%d %s"%[population,_tr("residents","habitantes"),housed,sim.households.size(),_tr("housed families","familias alojadas")]
 	var target:=population*Simulation.SEASON_LENGTH
-	_goal.text="%s  %d / %d"%[_tr("Winter reserve · public food","Reserva invernal · comida pública"),int(sim.resources.food),target]
-	_goal.add_theme_color_override("font_color",LEAF if int(sim.resources.food)>=target else WARN)
+	_reserve.text="%s %d / %d · %s %d"%[_tr("Winter public food","Comida pública invernal"),int(sim.resources.food),target,_tr("Wood","Madera"),int(sim.resources.wood)]
 	var report: Dictionary=sim.last_report
 	if report.is_empty():
-		_report.text=_tr("Founding day · Prepare a healthy food and wood reserve.","Fundación · Prepara una reserva de comida y madera.")
+		_report.text=_tr("Founding plan: shelter → farm & woodlot → mill.","Plan inicial: vivienda → campo y bosque → molino.")
 	else:
-		_report.text=_tr("Yesterday","Ayer")+" · +%d %s  +%d %s  %d %s  %d %s"%[int(report.get("food_produced",0)),_tr("food","comida"),int(report.get("wood_produced",0)),_tr("wood","madera"),int(report.get("fed",0)),_tr("fed","alimentados"),int(report.get("hungry",0)),_tr("hungry","hambrientos")]
+		var changes:Dictionary=report.get("change",{})
+		_report.text=_tr("Yesterday","Ayer")+" · %s %+d  %s %+d  %s %+d  %d %s"%[_tr("Food"),int(changes.get("food",0)),_tr("Grain"),int(changes.get("grain",0)),_tr("Wood"),int(changes.get("wood",0)),int(report.get("hungry",0)),_tr("hungry","hambrientos")]
+		_reserve.text+=" · "+_tr("Milled","Molido")+" "+str(int(report.get("grain_milled",0)))+" · "+_tr("Lost in transit","Perdido en ruta")+" "+str(int(report.get("grain_transport_loss",0)))
 	if sim.events.is_empty():
 		_event.text=""
 	else:
@@ -638,6 +1298,9 @@ func _refresh() -> void:
 	_refresh_selected()
 	_refresh_policy()
 	_refresh_trade()
+	_refresh_construction()
+	_refresh_goals()
+	_refresh_dilemma()
 
 func _refresh_selected() -> void:
 	if sim==null or sim.villagers.is_empty(): return
@@ -657,7 +1320,8 @@ func _refresh_selected() -> void:
 	for id in hh.members:
 		var member: Dictionary=sim.villagers[int(id)]
 		residents.append(String(member.name)+(" †" if not member.alive else ""))
-	_resident_household.text="%s %d · %s\n%d %s · %d %s · %s %d%%"%[_tr("Home","Hogar"),int(hh.id)+1,", ".join(residents),int(hh.coins),_tr("coins","monedas"),int(hh.food),_tr("food","comida"),_tr("bond","vínculo"),int(hh.bond)]
+	var housing:=_tr("Camp • Unhoused","Campamento • Sin vivienda") if int(hh.get("home",-1))<0 else _tr("Home","Hogar")+" "+str(int(hh.id)+1)
+	_resident_household.text="%s · %s\n%d %s · %d %s · %s %d%%"%[housing,", ".join(residents),int(hh.coins),_tr("coins","monedas"),int(hh.food),_tr("food","comida"),_tr("bond","vínculo"),int(hh.bond)]
 	var relationships:=PackedStringArray()
 	var partner:=int(v.get("partner_id",-1))
 	if partner>=0 and partner<sim.villagers.size():
@@ -694,7 +1358,7 @@ func _refresh_trade() -> void:
 	if sim==null: return
 	var resource:=String(_trade_resource.get_item_metadata(_trade_resource.selected))
 	var count:=int(_trade_quantity.get_item_metadata(_trade_quantity.selected))
-	var price:=int({"food":2,"wood":3,"tools":5}[resource])
+	var price:=int({"food":2,"grain":2,"wood":3,"tools":5}[resource])
 	_trade_info.text="%s: %d\n%s %d → %d %s\n%s %d → %d %s"%[_tr("Stock","Existencias"),int(sim.resources[resource]),_tr("Buy","Comprar"),count,price*count,_tr("coins","monedas"),_tr("Sell","Vender"),count,(price-1)*count,_tr("coins","monedas")]
 	_buy.disabled=int(sim.resources.coins)<price*count
 	_sell.disabled=int(sim.resources[resource])<count
@@ -704,11 +1368,14 @@ func _trade(buy: bool) -> void:
 	var count:=int(_trade_quantity.get_item_metadata(_trade_quantity.selected))
 	if sim.trade(resource,count if buy else -count):
 		_status.text="%s %d %s."%[_tr("Bought","Compraste") if buy else _tr("Sold","Vendiste"),count,_tr(resource.capitalize()).to_lower()]
+		_sound("trade")
 	else:
 		_status.text=_tr("Trade could not be completed.","No se pudo completar el comercio.")
+		_sound("blocked")
 	_refresh()
 
 func _show_new() -> void:
+	if _dilemma_overlay.visible:return
 	_speed_before_dialog=speed
 	set_speed(0)
 	_new_seed.text=str(int(sim.seed)+1 if int(sim.seed)<2147483647 else 7)
@@ -728,17 +1395,24 @@ func _confirm_new() -> void:
 		return
 	new_settlement(int(text),String(_new_economy.get_item_metadata(_new_economy.selected)),String(_new_difficulty.get_item_metadata(_new_difficulty.selected)))
 	_new_overlay.hide()
-	set_speed(1)
+	set_speed(0)
 
 func new_settlement(world_seed: int,economy: String,difficulty: String) -> void:
 	var candidate=Simulation.new()
 	candidate.initialize(world_seed,economy,difficulty,16)
 	sim=candidate
 	selected_id=0
+	_selected_site_id=""
+	_selected_building_id=-1
+	_selected_upgrade_id=""
+	_active_dilemma_id=""
+	_dilemma_overlay.hide()
 	view.set_simulation(sim)
 	_refresh_roster()
+	_show_tab("Build")
+	set_speed(0)
 	_refresh()
-	_status.text=_tr("New village founded · Seed ","Aldea fundada · Semilla ")+str(world_seed)
+	_status.text=_tr("New founding camp · Seed ","Campamento inicial · Semilla ")+str(world_seed)
 
 func _save_path(slot: int) -> String:
 	return "user://fablestead_slot_%d.json"%slot
@@ -803,6 +1477,11 @@ func load_slot(slot: int) -> bool:
 			return false
 		recovered=true
 	sim=candidate
+	_selected_site_id=""
+	_selected_building_id=-1
+	_selected_upgrade_id=""
+	_active_dilemma_id=""
+	_dilemma_overlay.hide()
 	var selected: Variant=data.get("selected_id",0)
 	selected_id=clampi(int(selected) if typeof(selected) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(selected)) else 0,0,sim.villagers.size()-1)
 	view.set_simulation(sim)

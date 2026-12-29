@@ -29,10 +29,17 @@ func _run()->void:
 	await process_frame
 	game.set_speed(0)
 	ok(game.sim.villagers.size()==16,"native entry point actual simulation 16 residents")
+	ok(game.sim.buildings.size()==1 and game.sim.buildings[0].type=="camp","new game starts at bare founding camp")
+	# Previous 0.1 UI behavior remains independently checked on the explicitly
+	# established simulation compatibility fixture.
+	game.sim.initialize(7,"mixed","normal",16,false)
+	game.view.set_simulation(game.sim)
+	game._refresh_roster()
+	game._refresh()
 	var expected_art:=0
 	for key: String in game.view.ART_KEYS:
 		if ResourceLoader.exists(game.view.ART_DIR+key+".png"):expected_art+=1
-	ok(game.view._asset_count==expected_art and expected_art in [0,9],"real nine-texture private art or complete public geometry fallback")
+	ok(game.view._asset_count==expected_art and expected_art in [0,14],"real fourteen-texture private art or complete public geometry fallback")
 	ok(game._resource_values.food.text==str(int(game.sim.resources.food)),"header food is live sim")
 	ok(game._date_label.text.contains("Spring"),"date reads real simulation season")
 	ok(game._speed_buttons[0].button_pressed and game.speed==0,"pause time control")
@@ -60,7 +67,7 @@ func _run()->void:
 	game.sim.tick(12.0)
 	game.view.sync_people()
 	ok(game.sim.villagers[id].state=="Sleeping" and (game.view._targets[id] as Vector2).distance_to(goal)>1.0,"scheduled real work/home target")
-	game.sim.initialize(7,"mixed","normal",16)
+	game.sim.initialize(7,"mixed","normal",16,false)
 	game.view.set_simulation(game.sim)
 	game._refresh_roster()
 	game._refresh()
@@ -154,6 +161,8 @@ func _run()->void:
 	ok(game.load_slot(1),"corrupt test slot recovers verified backup")
 	ok(int(game.sim.day)==int(old.day)+1,"backup is previous saved day not fabricated")
 	game.new_settlement(7,"mixed","normal")
+	game.sim.initialize(7,"mixed","normal",16,false)
+	game.view.set_simulation(game.sim)
 	game.set_language("en")
 	game.set_speed(0)
 	for i in 36:
