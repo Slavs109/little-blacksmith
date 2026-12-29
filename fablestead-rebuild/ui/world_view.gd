@@ -55,6 +55,19 @@ const ANIM_BODY:=94.0
 const ANIM_FPS:Dictionary={"idle":3.0,"walk":12.0,"work":8.0,"guard":8.0}
 var _resident_atlases:Dictionary={}
 var _role_atlases:Dictionary={}
+const RAID_ART:="res://assets/lookdev/raid/"
+var _raid_textures:Dictionary={}
+var _raider_positions:Dictionary={}
+var _raider_targets:Dictionary={}
+var _raider_rows:Dictionary={}
+var _raider_frames:Dictionary={}
+var _raider_phases:Dictionary={}
+var _raider_visual_state:Dictionary={}
+var _raider_death_age:Dictionary={}
+var _guard_attack_poses:Dictionary={}
+var _seen_raid_hits:Dictionary={}
+var _raid_visual_day:=-1
+var _raid_loading_snapshot:=true
 var _anim_phase:Dictionary={}
 var _anim_frame:Dictionary={}
 var _anim_state:Dictionary={}
@@ -105,6 +118,13 @@ func _ready()->void:
 				var tex:=load(path) as Texture2D
 				if tex!=null and tex.get_size()==Vector2(1024,512):atlases[state]=tex
 		if atlases.size()==3:_role_atlases[role]=atlases
+	for key in ["guard_idle","guard_walk","guard_ready","guard_attack","raider_idle","raider_walk","raider_attack","raider_hurt","raider_death"]:
+		var path:=RAID_ART+String(key)+".png"
+		if ResourceLoader.exists(path):
+			var tex:=load(path) as Texture2D
+			if tex!=null and tex.get_size()==Vector2(1024,512):_raid_textures[key]=tex
+	if _raid_textures.has("guard_idle") and _raid_textures.has("guard_walk") and _raid_textures.has("guard_ready"):
+		_role_atlases["guard"]={"idle":_raid_textures.guard_idle,"walk":_raid_textures.guard_walk,"work":_raid_textures.guard_ready}
 	resized.connect(_resize_view)
 
 func _resize_view()->void:
@@ -117,6 +137,7 @@ func set_world(value)->void:
 	_people_targets.clear()
 	_people_rows.clear()
 	_anim_phase.clear();_anim_frame.clear();_anim_state.clear();_anim_direction.clear();_effects.clear()
+	_clear_raider_visuals();_raid_loading_snapshot=true
 	_terrain_cache.clear()
 	_path_cache_key=""
 	_path_segments.clear()
@@ -136,6 +157,7 @@ func sync_world()->void:
 	# Read only; no new resource, schedule, pathfinding or construction rule.
 	_sync_grid()
 	_sync_residents()
+	_sync_raiders()
 	queue_redraw()
 
 func _sync_grid()->void:
@@ -873,6 +895,106 @@ func _sync_residents()->void:
 			_anim_phase.erase(id);_anim_frame.erase(id);_anim_state.erase(id);_anim_direction.erase(id)
 	_people_rows=current
 
+func _clear_raider_visuals()->void:
+	_raider_positions.clear();_raider_targets.clear();_raider_rows.clear()
+	_raider_frames.clear();_raider_phases.clear();_raider_visual_state.clear();_raider_death_age.clear()
+	_guard_attack_poses.clear();_seen_raid_hits.clear();_raid_visual_day=-1
+
+func _sync_raiders()->void:
+	var wave:Dictionary=world.raid_wave
+	if wave.is_empty():
+		if _raid_visual_day>=0:_clear_raider_visuals()
+		_raid_loading_snapshot=false
+		return
+	var initial:=_raid_loading_snapshot
+	if int(wave.day)!=_raid_visual_day:
+		_clear_raider_visuals();_raid_visual_day=int(wave.day)
+	for unit:Dictionary in wave.units:
+		var id:=int(unit.id)
+		var target:=Vector2(unit.x,unit.y)
+		if not _raider_positions.has(id):
+			_raider_positions[id]=target;_raider_phases[id]=float(id%4);_raider_frames[id]=id%8
+			_raider_visual_state[id]="idle"
+			if int(unit.hp)==0:_raider_death_age[id]=2.0 if initial else 0.0
+		elif int(unit.hp)==0 and not _raider_death_age.has(id):
+			_raider_death_age[id]=0.0
+		_raider_targets[id]=target;_raider_rows[id]=unit
+	for hit:Dictionary in wave.hits:
+		var key:="%d:%d:%d:%d"%[int(wave.day),int(hit.clock),int(hit.guard),int(hit.enemy)]
+		if _seen_raid_hits.has(key):continue
+		_seen_raid_hits[key]=true
+		if initial:continue
+		var direction:=_motion_direction(Vector2(hit.to[0]-hit.from[0],hit.to[1]-hit.from[1]),int(_anim_direction.get(int(hit.guard),0)))
+		_guard_attack_poses[int(hit.guard)]={"age":0.0,"direction":direction,"position":Vector2(hit.to[0],hit.to[1])}
+	_raid_loading_snapshot=false
+
+func _advance_raider_visuals(delta:float)->bool:
+	if _raider_rows.is_empty():return false
+	var changed:=false
+	for key in _guard_attack_poses.keys():
+		if simulation_running:
+			_guard_attack_poses[key].age=float(_guard_attack_poses[key].age)+delta*maxf(1.0,simulation_rate)
+			if float(_guard_attack_poses[key].age)>.57:_guard_attack_poses.erase(key)
+			changed=true
+	for id in _raider_rows:
+		var unit:Dictionary=_raider_rows[id]
+		var p:Vector2=_raider_positions[id]
+		var target:Vector2=_raider_targets[id]
+		var step:=Vector2.ZERO
+		if simulation_running and int(unit.hp)>0 and p.distance_squared_to(target)>.0001:
+			var next:=p.move_toward(target,delta*1.12*maxf(1.0,simulation_rate))
+			step=next-p;_raider_positions[id]=next;changed=true
+		var state:="walk" if step.length_squared()>.000001 else ("attack" if unit.state=="Attacking" and simulation_running else "idle")
+		var frame:=0
+		if int(unit.hp)==0:
+			var age:=float(_raider_death_age.get(id,0.0))
+			if simulation_running:age+=delta*maxf(1.0,simulation_rate);_raider_death_age[id]=age
+			# Authoritative hit happened now; brief visual contact timing
+			# follows the actual swing then the actual source fall.
+			state="hurt" if age<.28 else "death"
+			frame=clampi(int(age*14.0),0,7) if state=="hurt" else clampi(int((age-.28)*7.0),0,7)
+		elif simulation_running:
+			var phase:=float(_raider_phases.get(id,0.0))
+			if state!=String(_raider_visual_state.get(id,"idle")):phase=0.0
+			phase+=step.length()/.62*8.0 if state=="walk" else delta*(14.0 if state=="attack" else 3.0)
+			_raider_phases[id]=fmod(phase,8.0)
+			frame=int(_raider_phases[id])
+		else:frame=int(_raider_frames.get(id,0))
+		if reduced_motion:frame=7 if state=="death" else 0
+		if state!=String(_raider_visual_state.get(id,"")) or frame!=int(_raider_frames.get(id,-1)):changed=true
+		_raider_visual_state[id]=state;_raider_frames[id]=frame
+	return changed
+
+func _draw_raider(row:Dictionary,at:Vector2)->void:
+	var id:=int(row.id)
+	var state:=String(_raider_visual_state.get(id,"idle"))
+	var tex:Texture2D=_raid_textures.get("raider_"+state)
+	var factor:=tile_pixels*.51/ANIM_BODY
+	if tex!=null:
+		var direction:=clampi(int(row.facing),0,3)
+		var frame:=clampi(int(_raider_frames.get(id,0)),0,7)
+		draw_texture_rect_region(tex,Rect2(at-ANIM_PIVOT*factor,Vector2.ONE*ANIM_SIZE*factor),Rect2(Vector2(frame,direction)*ANIM_SIZE,Vector2.ONE*ANIM_SIZE),Color.WHITE)
+		_model_counts["raider_"+state]=int(_model_counts.get("raider_"+state,0))+1
+	else:
+		# Debug-only geometric fallback stays marked as an opponent; actual
+		# release requires all real atlas files.
+		draw_circle(at-Vector2(0,tile_pixels*.25),tile_pixels*.12,Color("#7d483f"))
+	if int(row.hp)>0:
+		draw_arc(at,tile_pixels*.16,0,TAU,20,Color(.86,.32,.22,.75),1.9,true)
+		var p:=at-Vector2(0,tile_pixels*.59)
+		draw_colored_polygon(PackedVector2Array([p+Vector2(-3,0),p+Vector2(0,4),p+Vector2(3,0),p+Vector2(0,-4)]),Color("#e6a06a"))
+
+func _draw_guard_hit_effects()->void:
+	if reduced_motion:return
+	for item:Dictionary in _guard_attack_poses.values():
+		var t:=float(item.age)
+		if t<.17 or t>.48:continue
+		var at:=project_cell(item.position as Vector2)-Vector2(0,tile_pixels*.22)
+		var phase:=(t-.17)/.31
+		for i in 4:
+			var direction:=Vector2.from_angle(TAU*float(i)/4.0+.3)
+			draw_line(at+direction*tile_pixels*.04,at+direction*tile_pixels*(.08+.11*phase),Color(1.0,.79,.43,.7*(1.0-phase)),1.8,true)
+
 func announce_completion(row:Dictionary)->void:
 	if reduced_motion:return
 	_effects.append({"position":_building_center(row),"age":0.0,"id":int(row.id)})
@@ -905,7 +1027,7 @@ func _resident_state(row:Dictionary,moving:bool)->String:
 	if moving:return "walk"
 	if not simulation_running:return "idle"
 	var job:=String(row.get("state","Idle"))
-	if job=="Guarding":return "guard"
+	if job in ["Guarding","Intercepting"]:return "guard"
 	if job in ["Building","Farming","Baking","Gathering","Mining","Trading","Working"]:return "work"
 	return "idle"
 
@@ -950,6 +1072,7 @@ func _process(delta:float)->void:
 		if frame!=int(_anim_frame.get(id,-1)):
 			_anim_frame[id]=frame
 			changed=true
+	changed=_advance_raider_visuals(minf(delta,.2)) or changed
 	_draw_budget+=delta
 	if changed and _draw_budget>=1.0/30.0:
 		_draw_budget=0.0
@@ -971,6 +1094,14 @@ func _resident(row:Dictionary,at:Vector2)->void:
 	var h:=tile_pixels*(.48 if age>=18 else .36)*(1.0+float(posmod(id*3,5)-2)*.015)
 	var state:=String(_anim_state.get(id,"idle"))
 	var role:=_resident_role(row)
+	if _guard_attack_poses.has(id) and _raid_textures.has("guard_attack") and not reduced_motion:
+		var attack:Dictionary=_guard_attack_poses[id]
+		var frame:=clampi(int(float(attack.age)*14.0),0,7)
+		var factor:=h/ANIM_BODY
+		draw_texture_rect_region(_raid_textures.guard_attack,Rect2(at-ANIM_PIVOT*factor,Vector2.ONE*ANIM_SIZE*factor),Rect2(Vector2(frame,int(attack.direction))*ANIM_SIZE,Vector2.ONE*ANIM_SIZE),Color.WHITE)
+		_model_counts["villager"]=int(_model_counts.get("villager",0))+1
+		_model_counts["guard_attack"]=int(_model_counts.get("guard_attack",0))+1
+		return
 	var role_frames:Dictionary=_role_atlases.get(role,{})
 	var shape_state:="work" if state=="guard" else state
 	var tex:Texture2D=role_frames.get(shape_state,_resident_atlases.get(state))
@@ -1068,6 +1199,11 @@ func _draw()->void:
 		if not _on_screen(at,tile_pixels):continue
 		items.append({"depth":at.y+.1,"at":at,"kind":"person","row":_people_rows[id]})
 		_shadow(shadows,at,Vector2(tile_pixels*.10,tile_pixels*.04))
+	for id in _raider_positions:
+		var at:=project_cell(_raider_positions[id])
+		if not _on_screen(at,tile_pixels):continue
+		items.append({"depth":at.y+.12,"at":at,"kind":"raider","row":_raider_rows[id]})
+		_shadow(shadows,at,Vector2(tile_pixels*.13,tile_pixels*.045))
 	_submit(shadows)
 	items.sort_custom(func(a,b):return float(a.depth)<float(b.depth))
 	for item:Dictionary in items:
@@ -1096,7 +1232,9 @@ func _draw()->void:
 				if id==selected_building_id:
 					draw_arc(at,tile_pixels*.34,0,TAU,30,Color("#ffe082"),2.7,true)
 			"person":_resident(item.row,at)
+			"raider":_draw_raider(item.row,at)
 	_draw_completion_effects()
+	_draw_guard_hit_effects()
 	_render_stats.scenic_entities=_scenic_trees.size()
 	_render_stats.entity_count=items.size()-_scenic_trees.size()
 	_render_stats.shadow_triangles=shadows.indices.size()/3

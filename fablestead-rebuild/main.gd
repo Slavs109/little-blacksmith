@@ -29,7 +29,7 @@ const ES_DATA := {
 	"camp":"Campamento","house":"Casa","farm":"Granja","lumber":"Aserradero","woodlot":"Bosque","quarry":"Cantera",
 	"mill":"Molino","bakery":"Panadería","storehouse":"Almacén","guard_post":"Puesto de guardia","granary":"Granero","market":"Mercado","warehouse":"Almacén","storage":"Almacén","road":"Camino",
 	"idle":"Descansa","walking":"En camino","working":"Trabaja","building":"Construye","sleeping":"Duerme","eating":"Come","gathering":"Recolecta",
-	"guarding":"Guardia","Guarding":"Guardia","Idle":"Descansa","Walking":"En camino","Working":"Trabaja","Building":"Construye","Sleeping":"Duerme","Eating":"Come","Gathering":"Recolecta","builder":"Constructor","forager":"Recolector","farmer":"Agricultor","miner":"Minero","woodcutter":"Leñador"
+	"guarding":"Guardia","Guarding":"Guardia","Intercepting":"Intercepta","Farming":"Cultiva","Baking":"Hornea","Resting":"Descansa","Mining":"Extrae","Trading":"Comercia","Deceased":"Fallecido","Idle":"Descansa","Walking":"En camino","Working":"Trabaja","Building":"Construye","Sleeping":"Duerme","Eating":"Come","Gathering":"Recolecta","builder":"Constructor","forager":"Recolector","farmer":"Agricultor","miner":"Minero","woodcutter":"Leñador"
 }
 
 var sim
@@ -1056,12 +1056,20 @@ func _refresh_overview()->void:
 	var housed:=0
 	for v:Dictionary in sim.villagers:housed+=int(int(v.home_id)>0)
 	var lines:=PackedStringArray([tr_text("%d finished structures · %d in progress","%d edificios terminados · %d en obra")%[finished,sim.buildings.size()-finished],tr_text("%d/%d residents in cottages · %d assigned workers","%d/%d habitantes con casa · %d trabajadores")%[housed,sim.villagers.size(),working]])
+	var migration:Dictionary=sim.migration_status()
+	lines.append(tr_text("Living %d · Cottage beds %d/%d","Vivos %d · Camas %d/%d")%[int(migration.living),int(migration.capacity),int(WorldSim.MAX_RESIDENTS)])
+	if migration.can_migrate:lines.append(tr_text("New resident expected on an upcoming town day.","Se espera un nuevo habitante pronto."))
+	else:
+		var reason:=String(migration.reason)
+		lines.append(String({"Establish the hamlet":"Establece la aldea","More cottage beds needed":"Se necesitan más casas","Resident roster limit reached":"Límite de habitantes alcanzado","Stock food and coins":"Almacena comida y monedas"}.get(reason,reason)) if lang=="es" else reason)
 	var limits:Dictionary=sim.storage_limits()
 	for key:String in GOODS:
 		lines.append(translated(key)+": %d/%d"%[int(sim.resources.get(key,0)),int(limits.get(key,0))])
 	if sim.has_method("threat_status"):
 		var threat:Dictionary=sim.threat_status()
-		lines.append(tr_text("Watch now %d/%d · Planned %d · Day %d","Guardia %d/%d · Prevista %d · Día %d")%[int(threat.strength),int(threat.required),int(threat.planned),int(threat.day)])
+		lines.append(tr_text("Staffed %d · Coverage %d/%d · Day %d","Guardia %d · Cobertura %d/%d · Día %d")%[int(threat.strength),int(threat.coverage),int(threat.required),int(threat.day)])
+		if threat.wave_active:lines.append(tr_text("Raid: %d/%d intercepted","Ataque: %d/%d interceptados")%[int(threat.defeated),int(threat.required)])
+		if int(threat.planned)>int(threat.coverage):lines.append(tr_text("Some watch posts are too far from camp coverage.","Algunos puestos están lejos del campamento."))
 		var last:Dictionary=threat.get("last_raid",{})
 		if not last.is_empty():
 			lines.append(tr_text("Last threat repelled (day %d)","Amenaza repelida (día %d)")%int(last.day) if bool(last.protected) else tr_text("Last threat: lost %s","Última amenaza: pérdida de %s")%_price(last.loss))
@@ -1098,7 +1106,7 @@ func _refresh()->void:
 	_goal_detail.text=hint
 	if sim.has_method("threat_status"):
 		var threat:Dictionary=sim.threat_status()
-		_threat_line.text=tr_text("Threat in %ds · Guard now %d/%d","Amenaza en %ds · Guardia %d/%d")%[maxi(0,int(threat.seconds)),int(threat.strength),int(threat.required)]
+		_threat_line.text=tr_text("Raid · %d/%d stopped","Ataque · %d/%d detenidos")%[int(threat.defeated),int(threat.required)] if threat.wave_active else tr_text("Threat in %ds · Cover %d/%d","Amenaza %ds · Cobertura %d/%d")%[maxi(0,int(threat.seconds)),int(threat.coverage),int(threat.required)]
 		_threat_line.add_theme_color_override("font_color",Color("#c4e2a2") if bool(threat.ready) else WARNING)
 	_goal_progress.max_value=maxf(1,float(goal.get("target",1)))
 	_goal_progress.value=clampf(float(goal.get("current",0)),0,_goal_progress.max_value)
@@ -1132,6 +1140,8 @@ func set_speed(rate:int)->void:
 	if sim!=null and sim.defeated() and rate>0:return
 	var was_running:=speed>0
 	speed=rate
+	if _initialized and not was_running and rate>0 and is_instance_valid(_message) and (_message.text==tr_text("Paused: choose Build, then press 1× to start work.","Pausa: elige Obras y pulsa 1× para trabajar.") or _message.text==tr_text("Settlement resumed. Press 1× to continue.","Aldea recuperada. Pulsa 1× para continuar.")):
+		_say(tr_text("Village active. Manage buildings and supplies.","Aldea activa. Gestiona edificios y suministros."))
 	if was_running and rate==0 and _initialized:_autosave(true)
 	if is_instance_valid(world):
 		world.simulation_running=rate>0

@@ -1,0 +1,123 @@
+{
+  "schema": 1,
+  "source_repo": "Slavs109/Sprite-studio@7de9ce2078f1636b03102495f9079fac9a94ce7f",
+  "source_license": "CC0-1.0",
+  "rig_bones": 43,
+  "frame_width": 128,
+  "frame_height": 128,
+  "columns": 8,
+  "rows": 4,
+  "frame_count": 8,
+  "direction_rows": {
+    "SW": 0,
+    "SE": 1,
+    "NE": 2,
+    "NW": 3
+  },
+  "direction_map": {
+    "+y": 0,
+    "+x": 1,
+    "-y": 2,
+    "-x": 3
+  },
+  "pivot": [
+    64,
+    112
+  ],
+  "nominal_visible_height_px": 94,
+  "ortho_scale": 2.48,
+  "roles": {
+    "guard": {
+      "source_model": "assets/3d/exports-glb/guard.glb",
+      "source_sha256": "bd9b3743a121534870dd483d98f0074ac123673b8404791876b78b3db4b13489",
+      "states": {
+        "attack": {
+          "texture": "guard_attack.png",
+          "fps": 14,
+          "frame_count": 8,
+          "loop": false,
+          "source_action": "attack_guard_rig",
+          "sha256": "bde66962dd7636999e5d5821031e9e6cfef0675ef118ad6044d56727e2bf5ec9",
+          "hit_progress": 0.48,
+          "source_duration_seconds": 0.52
+        },
+        "idle": {
+          "texture": "guard_idle.png",
+          "fps": 3,
+          "frame_count": 8,
+          "loop": true,
+          "source_action": "idle_guard_rig",
+          "sha256": "005886776f835496e5b2a083b5d062e27f23ffe3664e717f7c6d4bcdf5d8ca8a"
+        },
+        "walk": {
+          "texture": "guard_walk.png",
+          "fps": 12,
+          "frame_count": 8,
+          "loop": true,
+          "source_action": "walk_guard_rig",
+          "sha256": "85a29ddd72e872c18451408e69f54372af940313f051288b51de503324e8ee30"
+        },
+        "ready": {
+          "texture": "guard_ready.png",
+          "fps": 8,
+          "frame_count": 8,
+          "loop": true,
+          "source_action": "ready_guard_rig",
+          "sha256": "a5db898b239e7e55b77481d502351a8eea77f746c64a6638438469eac24913bf"
+        }
+      }
+    },
+    "raider": {
+      "source_model": "assets/3d/exports-glb/faction_undead.glb",
+      "source_sha256": "15d0096c5bbf8625e27a18c37ec1eec2c06fc302509770c1c442d617b516f30f",
+      "states": {
+        "idle": {
+          "texture": "raider_idle.png",
+          "fps": 3,
+          "frame_count": 8,
+          "loop": true,
+          "source_action": "idle_faction_undead_rig",
+          "sha256": "6503ddda8ebf5ba1f52916d891402762aafa0f24ce5869b7f45e4dcc80e3bb08"
+        },
+        "walk": {
+          "texture": "raider_walk.png",
+          "fps": 12,
+          "frame_count": 8,
+          "loop": true,
+          "source_action": "walk_faction_undead_rig",
+          "sha256": "cd949b0364958b382865867922894573d1194a1d8daeeea06d433ea9676982df"
+        },
+        "attack": {
+          "texture": "raider_attack.png",
+          "fps": 14,
+          "frame_count": 8,
+          "loop": false,
+          "source_action": "attack_faction_undead_rig",
+          "sha256": "9448f03b01592dbe44f4a5e6c8492be613cc109204cb9f713088f3a26477be9c",
+          "hit_progress": 0.48,
+          "source_duration_seconds": 0.52
+        },
+        "hurt": {
+          "texture": "raider_hurt.png",
+          "fps": 14,
+          "frame_count": 8,
+          "loop": false,
+          "source_action": "hurt_faction_undead_rig",
+          "sha256": "7b16e95078cabce6d6aa92a85b025db84a1dd8d137b3b8cc5b02b019e8f97c2f"
+        },
+        "death": {
+          "texture": "raider_death.png",
+          "fps": 7,
+          "frame_count": 8,
+          "loop": false,
+          "source_action": "die_faction_undead_rig",
+          "sha256": "417f984d06fe923cd3a4c29f0f598709a6ce5d869bc0d8f5a8068d98e7a126e5",
+          "anchor": "actor origin, recentered fall around cell"
+        }
+      }
+    }
+  },
+  "source_clip_index": "assets/3d/animations/clip_index.json",
+  "attack_source_hit_progress": 0.48,
+  "note": "One-shot clips include both endpoints. Attack/hurt/death are not loops; hit timing authoritative in game. Death preserves authored bone pitch and height, planar corpse recentered around actor anchor. Guard role uses compact 0.45x tool geometry with unchanged attachment/grip for all supplied states."
+}

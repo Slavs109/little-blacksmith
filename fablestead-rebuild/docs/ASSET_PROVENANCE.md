@@ -3,3 +3,6 @@ Seven original lookdev render assets are in assets/lookdev/; manifest records ex
 
 ## Premium candidate
 Original generated illustrations from the built-in image tool are replacing rejected pilot structures with mature painted surfaces and orthographic-style lighting. Atlas extraction preserves visible RGBA pixels and removes only alpha<=3 background speckles, exact cell bounds/hashes and original source atlas receipts in manifest. No copied proprietary franchise imagery. The pre-existing original studio CC0 citizen meshes are reused with real articulated source actions: see .studio/authoring/anim/ and assets/lookdev/animated/resident_atlas.json. Runtime baked frames are actual 43-bone source motion, not live 3D or a claim of perfect foot locking. Original generated atlas files retained in owner checkpoint for reproducibility. No mass production before owner sample approval.
+
+## Raid pilot
+Nine raid atlas assets and source authoring scripts derive from compatible studio CC0 rig/mesh resources; see `assets/lookdev/raid/raid_atlas.json` and `.studio/authoring/raid/README.md` for exact source commitments, states, origin, frame mapping and license. No commercial reference artwork reused.

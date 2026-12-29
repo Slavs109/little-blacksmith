@@ -7,9 +7,11 @@ const HEIGHT=16
 const DAY_SECONDS=60
 const SAVE_VERSION=1
 const MAX_BUILDINGS=64
+const MAX_RESIDENTS=24
 const DIFFICULTIES=["easy","normal","hard"]
 const GOODS=["food","wood","stone","grain","coins"]
 const NAMES=["Fern","Robin","Otis","Juniper","Clover","Ash"]
+const EXTRA_NAMES=["Briar","Rowan","Sage","Hazel","Willow","Orin","Ivy","Alder","Mira","Finn","Laurel","Tomas","Piper","Elin","Moss","Galen","Wren","Cedar"]
 const DIRS=[Vector2i(0,-1),Vector2i(1,0),Vector2i(0,1),Vector2i(-1,0)]
 const TYPES={
 	"camp":{"title":"Camp","detail":"The first shelter and modest shared storage.","cost":{},"width":2,"height":2,"build_seconds":0,"capacity":6},
@@ -38,6 +40,11 @@ var accumulator:float=0.0
 var goal_celebrated:bool=false
 var protected_once:bool=false
 var last_raid:Dictionary={}
+var raid_wave:Dictionary={}
+const RAID_START:int=14
+const RAID_RESOLVE:int=36
+const RAID_RANGE:float=7.0
+const MELEE_RANGE:float=1.5
 var last_report:Dictionary={}
 var _dirty_jobs:bool=true
 var last_relief_day:int=-2
@@ -46,7 +53,7 @@ var prosperity_claimed:bool=false
 func initialize(world_seed:int=7,difficulty_mode:String="normal")->void:
 	seed=clampi(world_seed,-2147483648,2147483647)
 	difficulty=difficulty_mode if difficulty_mode in DIFFICULTIES else "normal"
-	protected_once=false;last_raid.clear();last_relief_day=-2
+	protected_once=false;last_raid.clear();raid_wave.clear();last_relief_day=-2
 	day=1;clock=0.0;elapsed=0;accumulator=0.0;goal_celebrated=false;prosperity_claimed=false
 	resources={"food":18,"wood":34,"stone":18,"grain":0,"coins":12}
 	tiles=_terrain(seed)
@@ -85,6 +92,38 @@ func living_count()->int:
 	return count
 
 func defeated()->bool:return living_count()==0
+
+func resident_name(id:int)->String:
+	return NAMES[id] if id<NAMES.size() else EXTRA_NAMES[id-NAMES.size()]
+
+func housing_capacity()->int:
+	var total:=0
+	for b in buildings:
+		if b.type=="house" and b.complete:total+=int(b.capacity)
+	return total
+
+func migration_status()->Dictionary:
+	var cap:=mini(MAX_RESIDENTS,housing_capacity())
+	var living:=living_count()
+	var reason:=""
+	if not goal_celebrated:reason="Establish the hamlet"
+	elif villagers.size()>=MAX_RESIDENTS:reason="Resident roster limit reached"
+	elif living>=cap:reason="More cottage beds needed"
+	elif resources.food<maxi(12,living+6) or resources.coins<3:reason="Stock food and coins"
+	return {"capacity":cap,"living":living,"can_migrate":reason.is_empty() and living>0,"reason":reason,"next_day":day+2-day%2}
+
+func _try_migrate()->void:
+	if day%2!=0 or not migration_status().can_migrate:return
+	var access:=_approach(buildings[0])
+	if access.is_empty():return
+	var p:=access[0]
+	var id:=villagers.size()
+	var name:=resident_name(id)
+	resources.food-=2;resources.coins-=3
+	villagers.append({"id":id,"name":name,"home_id":0,"work_id":-1,"x":p.x,"y":p.y,"target_x":p.x,"target_y":p.y,"state":"Idle","energy":100,"hunger":0,"health":100,"work_ticks":0,"alive":true})
+	_dirty_jobs=true
+	_event("New resident",name+" arrived with a free cottage bed and village provisions.")
+
 
 # A last-resort supply wagon is deliberately limited to genuinely stranded
 # economies. It restores enough working stock to establish basic production,
@@ -222,6 +261,8 @@ func placement_reason(kind:String,x:int,y:int)->String:
 			if not building_at(xx,yy).is_empty():return "Plot occupied"
 			for villager in villagers:
 				if villager.alive and int(villager.x)==xx and int(villager.y)==yy:return "Wait for settler to move"
+			for unit:Dictionary in raid_wave.get("units",[]):
+				if unit.hp>0 and int(unit.x)==xx and int(unit.y)==yy:return "Raiders occupy this plot"
 	if kind=="lumber" and not _has_terrain_near(x,y,spec.width,spec.height,"forest"):return "Place near trees"
 	if kind=="quarry" and not _has_terrain_near(x,y,spec.width,spec.height,"rock"):return "Place near stone"
 	if not _can_pay(spec.cost):return "Not enough supplies"
@@ -234,6 +275,9 @@ func placement_reason(kind:String,x:int,y:int)->String:
 		if _path(camp_access[0],_approach(b,rect),rect).is_empty():return "Keep paths open"
 	for v in villagers:
 		if v.alive and _path(Vector2i(v.x,v.y),camp_access,rect).is_empty():return "Keep settler paths open"
+	if not raid_wave.get("resolved",true):
+		for unit:Dictionary in raid_wave.units:
+			if unit.hp>0 and _path(Vector2i(unit.x,unit.y),camp_access,rect).is_empty():return "Keep raid route open"
 	return ""
 
 func can_place(kind:String,x:int,y:int)->bool:return placement_reason(kind,x,y).is_empty()
@@ -338,30 +382,128 @@ func _guard_strength()->int:
 			strength+=int(b.level)
 	return strength
 
+func _post_covers_camp(b:Dictionary)->bool:
+	var camp_targets:=_approach(buildings[0])
+	for a in _approach(b):
+		for target in camp_targets:
+			if Vector2(a-target).length()<=RAID_RANGE*.72:return true
+	return false
+
+func _ordered_guard_posts()->Array[Dictionary]:
+	var ordered:Array[Dictionary]=[]
+	for b in buildings:
+		if b.type=="guard_post" and b.complete and not b.upgrading:ordered.append(b)
+	ordered.sort_custom(func(a,b):
+		var ac:=_post_covers_camp(a)
+		var bc:=_post_covers_camp(b)
+		if ac!=bc:return ac
+		return a.level>b.level if a.level!=b.level else a.id<b.id)
+	return ordered
+
+func projected_coverage()->int:
+	var ordered:=_ordered_guard_posts()
+	var total:=0
+	for i in range(mini(ordered.size(),living_count())):
+		if _post_covers_camp(ordered[i]):total+=int(ordered[i].level)
+	return total
+
 func threat_status()->Dictionary:
 	var next_day=day+(3-day%3)%3
 	if day%3==0 and clock>=36.0:next_day+=3
 	var required=raid_requirement(next_day)
 	var strength=_guard_strength()
-	return {"day":next_day,"clock":36.0,"seconds":(next_day-day)*DAY_SECONDS+36-int(clock),"required":required,"strength":strength,"planned":planned_guard_strength(),"ready":strength>=required,"last_raid":last_raid.duplicate(true),"protected_once":protected_once}
+	var active:bool=not raid_wave.is_empty() and not raid_wave.resolved
+	var covered:=projected_coverage()
+	var defeated_count:=_raid_defeated() if active else 0
+	return {"day":next_day,"clock":36.0,"seconds":(next_day-day)*DAY_SECONDS+36-int(clock),"required":required,"strength":strength,"planned":planned_guard_strength(),"coverage":covered,"ready":defeated_count>=required if active else covered>=required,"wave_active":active,"defeated":defeated_count,"last_raid":last_raid.duplicate(true),"protected_once":protected_once}
+
+func _raid_spawn(index:int)->Vector2i:
+	# Four distinct approaches on reachable real terrain, not an animated
+	# cutscene. Search a small neighborhood around a deterministic entry.
+	var center:=Vector2i(10,7)
+	var dir:Vector2i=DIRS[posmod(index+day/3,DIRS.size())]
+	var desired:=center+dir*7
+	var camp_access:=_approach(buildings[0])
+	for radius in range(5):
+		for y in range(-radius,radius+1):
+			for x in range(-radius,radius+1):
+				var p:=desired+Vector2i(x,y)
+				if _blocked(p) or absi(x)+absi(y)>radius:continue
+				if not _path(p,camp_access).is_empty():return p
+	return camp_access[0] if not camp_access.is_empty() else Vector2i(9,7)
+
+func _start_raid()->void:
+	var required:=raid_requirement(day)
+	var units:Array[Dictionary]=[]
+	for i in range(required):
+		var p:=_raid_spawn(i)
+		units.append({"id":i,"x":p.x,"y":p.y,"hp":1,"state":"Approaching","facing":0})
+	raid_wave={"day":day,"required":required,"units":units,"spent":{},"hits":[],"resolved":false}
+	_event("Raid approaching","Hostile scouts approach the settlement. Staffed guards can intercept them.")
+
+func _raid_defeated()->int:
+	var count:=0
+	for unit:Dictionary in raid_wave.get("units",[]):
+		if int(unit.hp)==0:count+=1
+	return count
+
+func _advance_raid()->void:
+	if raid_wave.is_empty() or raid_wave.resolved:return
+	var targets:=_approach(buildings[0])
+	for unit:Dictionary in raid_wave.units:
+		if unit.hp<=0:continue
+		var p:=Vector2i(unit.x,unit.y)
+		var path:=_path(p,targets)
+		if path.size()>1:
+			var next:=path[1]
+			var d:=next-p
+			unit.x=next.x;unit.y=next.y
+			unit.facing=0 if d.y>0 else (1 if d.x>0 else (2 if d.y<0 else 3))
+			unit.state="Approaching"
+		else:unit.state="Attacking" if p in targets else "Blocked"
+	# A guard has a finite number of genuine interceptions determined by
+	# post level. The guard must be alive, on duty, in range, and assigned to
+	# a completed post. Position and staffing can change a raid outcome.
+	if clock<24.0:return
+	for v:Dictionary in villagers:
+		if not v.alive or v.state not in ["Guarding","Intercepting"] or v.work_id<0:continue
+		var post:=buildings[int(v.work_id)]
+		if post.type!="guard_post" or not post.complete or post.upgrading:continue
+		var key:=str(v.id)
+		if int(raid_wave.spent.get(key,0))>=int(post.level):continue
+		var nearest:Dictionary={}
+		var distance:=MELEE_RANGE
+		for unit:Dictionary in raid_wave.units:
+			if unit.hp<=0:continue
+			var d:=Vector2(unit.x-v.x,unit.y-v.y).length()
+			if d<=distance:
+				distance=d;nearest=unit
+		if nearest.is_empty():continue
+		nearest.hp=0;nearest.state="Defeated"
+		raid_wave.spent[key]=int(raid_wave.spent.get(key,0))+1
+		raid_wave.hits.append({"guard":int(v.id),"enemy":int(nearest.id),"clock":int(clock),"from":[int(v.x),int(v.y)],"to":[int(nearest.x),int(nearest.y)]})
 
 func _resolve_raid()->void:
-	var strength=_guard_strength()
-	var required=raid_requirement(day)
-	var protected=strength>=required
+	var required:=raid_requirement(day)
+	# Legacy v1 mid-raid saves may not have wave state. They retain the old
+	# deterministic guard check rather than losing a working defense.
+	var live_wave:bool=not raid_wave.is_empty() and raid_wave.day==day
+	var strength:int=_raid_defeated() if live_wave else mini(_guard_strength(),required)
+	var protected:bool=strength>=required
 	var loss={"food":0,"wood":0,"coins":0}
 	if protected:
 		protected_once=true
 		var reward:=_add_stock("coins",required*2)
 		_event("Threat repelled","The staffed watch posts protected supplies and earned %d coins."%reward)
 	else:
-		var impact=2 if difficulty=="easy" else (6 if difficulty=="hard" else 4)
-		if strength>0:impact=maxi(1,impact/2)
+		var base:=2 if difficulty=="easy" else (6 if difficulty=="hard" else 4)
+		var impact:=maxi(1,ceili(float(base)*(required-strength)/maxi(1,required)))
 		for key in loss:
 			var amount=impact/2 if key=="coins" else impact
 			loss[key]=mini(amount,int(resources[key]));resources[key]-=loss[key]
 		_event("Raid damage","The village lost %d food, %d wood and %d coins."%[loss.food,loss.wood,loss.coins])
-	last_raid={"day":day,"strength":strength,"required":required,"protected":protected,"loss":loss,"rules":2}
+	if live_wave:raid_wave.resolved=true
+	last_raid={"day":day,"strength":strength,"required":required,"protected":protected,"loss":loss,"rules":3 if live_wave else 2}
 
 func tick(seconds:float=1.0)->Array[Dictionary]:
 	var reports:Array[Dictionary]=[]
@@ -384,10 +526,7 @@ func _assign_jobs()->void:
 	var jobs:Array[int]=[]
 	# Guards take a real defensive shift on raid days, trading away production labour.
 	if day%3==0:
-		var guard_posts:Array[Dictionary]=[]
-		for b in buildings:
-			if b.type=="guard_post" and b.complete and not b.upgrading:guard_posts.append(b)
-		guard_posts.sort_custom(func(a,b):return a.level>b.level if a.level!=b.level else a.id<b.id)
+		var guard_posts:=_ordered_guard_posts()
 		var coverage:=0
 		for b in guard_posts:
 			if coverage>=raid_requirement(day):break
@@ -460,6 +599,34 @@ func _produce(b:Dictionary)->void:
 			if resources.wood>=8 and resources.coins<=int(storage_limits().coins)-(3+extra):
 				resources.wood-=2;resources.coins+=3+extra
 
+func _intercept_worker(v:Dictionary,post:Dictionary)->bool:
+	if raid_wave.is_empty() or raid_wave.resolved or int(raid_wave.spent.get(str(v.id),0))>=int(post.level):return false
+	var post_center:=Vector2(post.x,post.y)
+	var p:=Vector2i(v.x,v.y)
+	var nearest:Dictionary={}
+	var best_distance:=INF
+	for unit:Dictionary in raid_wave.units:
+		if unit.hp<=0 or post_center.distance_to(Vector2(unit.x,unit.y))>RAID_RANGE:continue
+		var d:=Vector2(p).distance_to(Vector2(unit.x,unit.y))
+		if d<best_distance:
+			best_distance=d;nearest=unit
+	if nearest.is_empty():return false
+	var enemy:=Vector2i(nearest.x,nearest.y)
+	if Vector2(p-enemy).length()<=MELEE_RANGE:
+		v.state="Guarding"
+		return true
+	var targets:Array[Vector2i]=[]
+	for d in DIRS:
+		var q:=enemy+Vector2i(d)
+		if not _blocked(q):targets.append(q)
+	var path:=_path(p,targets)
+	if path.size()>1:
+		v.x=path[1].x;v.y=path[1].y
+		v.target_x=path[-1].x;v.target_y=path[-1].y
+		v.state="Intercepting";v.energy=maxi(0,int(v.energy)-1)
+		return true
+	return false
+
 func _advance_worker(v:Dictionary)->void:
 	if not v.alive:return
 	var resting=clock>=48.0 or int(v.energy)<15
@@ -470,6 +637,7 @@ func _advance_worker(v:Dictionary)->void:
 			v.energy=mini(100,int(v.energy)+(5+int(home.level)-1 if home.type=="house" else 3))
 		return
 	var b=buildings[int(v.work_id)]
+	if b.type=="guard_post" and b.complete and not b.upgrading and _intercept_worker(v,b):return
 	if not _move_to(v,b):return
 	v.energy=maxi(0,int(v.energy)-1)
 	if not b.complete or b.upgrading:
@@ -500,10 +668,13 @@ func _second()->Dictionary:
 	if _dirty_jobs:_assign_jobs()
 	elapsed+=1
 	clock+=1.0
-	if day%3==0 and clock==36.0:_resolve_raid()
+	if day%3==0 and clock==RAID_START:_start_raid()
+	if day%3==0 and clock>RAID_START and clock<=RAID_RESOLVE:_advance_raid()
+	if day%3==0 and clock==RAID_RESOLVE:_resolve_raid()
+	if not raid_wave.is_empty() and raid_wave.resolved and clock>=RAID_RESOLVE+3:raid_wave.clear()
 	var report:Dictionary={}
 	if clock>=DAY_SECONDS:
-		clock=0.0;day+=1;_dirty_jobs=true
+		clock=0.0;day+=1;_dirty_jobs=true;raid_wave.clear()
 		if day%3==2:_event("Threat warning","A village raid is expected tomorrow at dusk. Staff a watch post.")
 		var fed=0
 		var hungry=0
@@ -519,6 +690,7 @@ func _second()->Dictionary:
 				v.alive=false;v.state="Deceased";v.work_id=-1;v.work_ticks=0;_dirty_jobs=true
 		if hungry>0:_event("Food shortage","%d settlers missed a meal."%hungry)
 		if defeated():_event("Settlement lost","All settlers have died. Start a new world to try again.")
+		else:_try_migrate()
 		report={"day":day-1,"fed":fed,"hungry":hungry,"resources":resources.duplicate()}
 		last_report=report.duplicate(true)
 	if objective().complete and not goal_celebrated:
@@ -537,7 +709,7 @@ func _event(title:String,detail:String)->void:
 	if events.size()>24:events.pop_front()
 
 func snapshot()->Dictionary:
-	return {"version":SAVE_VERSION,"seed":seed,"difficulty":difficulty,"protected_once":protected_once,"last_raid":last_raid.duplicate(true),"day":day,"clock":clock,"elapsed":elapsed,"accumulator":accumulator,"resources":resources.duplicate(true),"buildings":buildings.duplicate(true),"villagers":villagers.duplicate(true),"events":events.duplicate(true),"goal_celebrated":goal_celebrated,"last_report":last_report.duplicate(true),"dirty_jobs":_dirty_jobs,"last_relief_day":last_relief_day,"prosperity_claimed":prosperity_claimed}
+	return {"version":SAVE_VERSION,"seed":seed,"difficulty":difficulty,"protected_once":protected_once,"last_raid":last_raid.duplicate(true),"day":day,"clock":clock,"elapsed":elapsed,"accumulator":accumulator,"resources":resources.duplicate(true),"buildings":buildings.duplicate(true),"villagers":villagers.duplicate(true),"events":events.duplicate(true),"goal_celebrated":goal_celebrated,"last_report":last_report.duplicate(true),"dirty_jobs":_dirty_jobs,"last_relief_day":last_relief_day,"prosperity_claimed":prosperity_claimed,"raid_wave":raid_wave.duplicate(true)}
 
 func _int_ok(v:Variant,lo:int,hi:int)->bool:
 	return typeof(v) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(v)) and floor(float(v))==float(v) and v>=lo and v<=hi
@@ -553,29 +725,65 @@ func restore(data:Dictionary)->bool:
 	if int(data.elapsed)!=(int(data.day)-1)*DAY_SECONDS+int(data.clock) or not _finite_ok(data.get("accumulator"),0,0.999999999999):return false
 	if typeof(data.get("resources"))!=TYPE_DICTIONARY or data.resources.size()!=GOODS.size():return false
 	if typeof(data.get("buildings"))!=TYPE_ARRAY or data.buildings.is_empty() or data.buildings.size()>MAX_BUILDINGS:return false
-	if typeof(data.get("villagers"))!=TYPE_ARRAY or data.villagers.size()!=NAMES.size():return false
+	if typeof(data.get("villagers"))!=TYPE_ARRAY or data.villagers.size()<NAMES.size() or data.villagers.size()>MAX_RESIDENTS:return false
 	if typeof(data.get("events"))!=TYPE_ARRAY or data.events.size()>24 or typeof(data.get("goal_celebrated"))!=TYPE_BOOL or typeof(data.get("dirty_jobs"))!=TYPE_BOOL:return false
 	if typeof(data.get("last_report"))!=TYPE_DICTIONARY:return false
 	if not _int_ok(data.get("last_relief_day",-2),-2,int(data.day)):return false
 	if typeof(data.get("prosperity_claimed",false))!=TYPE_BOOL or data.get("prosperity_claimed",false) and not data.goal_celebrated:return false
 	if not data.last_report.is_empty():
-		if not _int_ok(data.last_report.get("day"),1,int(data.day)) or not _int_ok(data.last_report.get("fed"),0,6) or not _int_ok(data.last_report.get("hungry"),0,6) or typeof(data.last_report.get("resources"))!=TYPE_DICTIONARY:return false
+		if not _int_ok(data.last_report.get("day"),1,int(data.day)) or not _int_ok(data.last_report.get("fed"),0,MAX_RESIDENTS) or not _int_ok(data.last_report.get("hungry"),0,MAX_RESIDENTS) or typeof(data.last_report.get("resources"))!=TYPE_DICTIONARY:return false
 		for key in GOODS:
 			if not _int_ok(data.last_report.resources.get(key),0,100000):return false
 	if not data.last_raid.is_empty():
 		var raid=data.last_raid
-		if not _int_ok(raid.get("day"),3,int(data.day)) or int(raid.day)%3!=0 or not _int_ok(raid.get("strength"),0,12) or not _int_ok(raid.get("required"),1,4) or typeof(raid.get("protected"))!=TYPE_BOOL or typeof(raid.get("loss"))!=TYPE_DICTIONARY:return false
+		if not _int_ok(raid.get("day"),3,int(data.day)) or int(raid.day)%3!=0 or not _int_ok(raid.get("strength"),0,MAX_RESIDENTS*2) or not _int_ok(raid.get("required"),1,4) or typeof(raid.get("protected"))!=TYPE_BOOL or typeof(raid.get("loss"))!=TYPE_DICTIONARY:return false
 		if raid.day==data.day and data.clock<36:return false
 		var expected:int=2 if data.difficulty=="hard" else 1
-		if raid.get("rules",1)==2:
+		if not _int_ok(raid.get("rules",1),1,3):return false
+		if int(raid.get("rules",1)) in [2,3]:
 			var escalation:=maxi(0,(int(raid.day)-3)/6)
 			if data.difficulty=="normal" and raid.day>=6:escalation=maxi(1,escalation)
 			expected=mini(4,expected+escalation)
 		elif raid.get("rules",1)!=1:return false
+		if int(raid.get("rules",1))==3 and raid.strength>raid.required:return false
 		if raid.required!=expected or raid.protected!=(raid.strength>=raid.required):return false
 		for key in ["food","wood","coins"]:
 			if not _int_ok(raid.loss.get(key),0,6) or raid.protected and raid.loss[key]!=0:return false
 		if raid.protected and not data.protected_once:return false
+	var wave=data.get("raid_wave",{})
+	if typeof(wave)!=TYPE_DICTIONARY:return false
+	if not wave.is_empty():
+		if not _int_ok(wave.get("day"),int(data.day),int(data.day)) or int(wave.day)%3!=0:return false
+		if not _int_ok(wave.get("required"),1,4) or typeof(wave.get("units"))!=TYPE_ARRAY or wave.units.size()!=int(wave.required):return false
+		var expected_wave:int=2 if data.difficulty=="hard" else 1
+		var escalation:=maxi(0,(int(wave.day)-3)/6)
+		if data.difficulty=="normal" and wave.day>=6:escalation=maxi(1,escalation)
+		if wave.required!=mini(4,expected_wave+escalation):return false
+		if typeof(wave.get("resolved"))!=TYPE_BOOL or typeof(wave.get("spent"))!=TYPE_DICTIONARY or typeof(wave.get("hits"))!=TYPE_ARRAY:return false
+		if int(data.clock)<RAID_START or int(data.clock)>RAID_RESOLVE+2 or bool(wave.resolved)!=(int(data.clock)>=RAID_RESOLVE):return false
+		var dead:=0
+		for i in range(wave.units.size()):
+			var unit=wave.units[i]
+			if typeof(unit)!=TYPE_DICTIONARY or not _int_ok(unit.get("id"),i,i) or not _int_ok(unit.get("x"),0,WIDTH-1) or not _int_ok(unit.get("y"),0,HEIGHT-1) or not _int_ok(unit.get("hp"),0,1) or not _int_ok(unit.get("facing"),0,3):return false
+			if unit.get("state") not in ["Approaching","Attacking","Blocked","Defeated"] or (unit.hp==0)!=(unit.state=="Defeated"):return false
+			if unit.hp==0:dead+=1
+		if wave.hits.size()!=dead or wave.spent.size()>MAX_RESIDENTS:return false
+		var seen_hits:Dictionary={};var counts:Dictionary={};var last_hit_clock:=23
+		for hit in wave.hits:
+			if typeof(hit)!=TYPE_DICTIONARY or not _int_ok(hit.get("enemy"),0,wave.units.size()-1) or not _int_ok(hit.get("guard"),0,data.villagers.size()-1) or not _int_ok(hit.get("clock"),24,RAID_RESOLVE):return false
+			if hit.clock>data.clock or int(hit.clock)<last_hit_clock or seen_hits.has(int(hit.enemy)) or wave.units[int(hit.enemy)].hp!=0:return false
+			last_hit_clock=int(hit.clock)
+			seen_hits[int(hit.enemy)]=true
+			counts[str(int(hit.guard))]=int(counts.get(str(int(hit.guard)),0))+1
+			for key in ["from","to"]:
+				if typeof(hit.get(key))!=TYPE_ARRAY or hit[key].size()!=2 or not _int_ok(hit[key][0],0,WIDTH-1) or not _int_ok(hit[key][1],0,HEIGHT-1):return false
+			if Vector2(hit.from[0],hit.from[1]).distance_to(Vector2(hit.to[0],hit.to[1]))>MELEE_RANGE+.0001:return false
+			var defeated_unit=wave.units[int(hit.enemy)]
+			if int(defeated_unit.x)!=int(hit.to[0]) or int(defeated_unit.y)!=int(hit.to[1]):return false
+		if wave.spent.size()!=counts.size():return false
+		for key in wave.spent:
+			if not counts.has(key) or not _int_ok(wave.spent[key],1,2) or wave.spent[key]!=counts[key]:return false
+		if wave.resolved and (data.last_raid.is_empty() or data.last_raid.day!=wave.day or data.last_raid.strength!=dead):return false
 	if data.protected_once and (data.day<3 or data.last_raid.is_empty()):return false
 	if data.goal_celebrated and not data.protected_once:return false
 	var temp=_terrain(int(data.seed))
@@ -588,7 +796,7 @@ func restore(data:Dictionary)->bool:
 		if not _int_ok(b.get("x"),0,WIDTH-1) or not _int_ok(b.get("y"),0,HEIGHT-1) or not _int_ok(b.get("width"),spec.width,spec.width) or not _int_ok(b.get("height"),spec.height,spec.height):return false
 		if b.x+b.width>WIDTH or b.y+b.height>HEIGHT:return false
 		if not _int_ok(b.get("level"),1,2) or typeof(b.get("complete"))!=TYPE_BOOL or typeof(b.get("upgrading"))!=TYPE_BOOL or not _finite_ok(b.get("progress"),0,1):return false
-		if not _int_ok(b.get("workers"),0,NAMES.size()) or not _int_ok(b.get("capacity"),spec.capacity+(2 if b.type=="house" and b.level==2 else 0),spec.capacity+(2 if b.type=="house" and b.level==2 else 0)) or not _int_ok(b.get("build_left"),0,20):return false
+		if not _int_ok(b.get("workers"),0,MAX_RESIDENTS) or not _int_ok(b.get("capacity"),spec.capacity+(2 if b.type=="house" and b.level==2 else 0),spec.capacity+(2 if b.type=="house" and b.level==2 else 0)) or not _int_ok(b.get("build_left"),0,20):return false
 		if i==0:
 			if b.type!="camp" or b.x!=10 or b.y!=7 or not b.complete or b.upgrading or b.level!=1:return false
 		elif b.type=="camp":return false
@@ -608,14 +816,14 @@ func restore(data:Dictionary)->bool:
 		if not _int_ok(data.resources.get(key),0,cap):return false
 	for i in range(data.villagers.size()):
 		var v=data.villagers[i]
-		if typeof(v)!=TYPE_DICTIONARY or not _int_ok(v.get("id"),i,i) or v.get("name")!=NAMES[i]:return false
+		if typeof(v)!=TYPE_DICTIONARY or not _int_ok(v.get("id"),i,i) or v.get("name")!=resident_name(i):return false
 		if not _int_ok(v.get("x"),0,WIDTH-1) or not _int_ok(v.get("y"),0,HEIGHT-1) or not _int_ok(v.get("target_x"),0,WIDTH-1) or not _int_ok(v.get("target_y"),0,HEIGHT-1):return false
 		if typeof(v.get("alive"))!=TYPE_BOOL:return false
 		if v.alive and (occupied.has(Vector2i(v.x,v.y)) or temp[int(v.y)*WIDTH+int(v.x)].terrain=="water"):return false
 		if not _int_ok(v.get("home_id"),0,data.buildings.size()-1) or not _int_ok(v.get("work_id"),-1,data.buildings.size()-1) or not _int_ok(v.get("work_ticks"),0,3):return false
 		var home=data.buildings[int(v.home_id)]
 		if not home.complete or home.type not in ["camp","house"]:return false
-		if typeof(v.get("alive"))!=TYPE_BOOL or v.get("state") not in ["Idle","Resting","Walking","Blocked","Building","Farming","Baking","Gathering","Mining","Trading","Guarding","Working","Deceased"]:return false
+		if typeof(v.get("alive"))!=TYPE_BOOL or v.get("state") not in ["Idle","Resting","Walking","Blocked","Building","Farming","Baking","Gathering","Mining","Trading","Guarding","Intercepting","Working","Deceased"]:return false
 		for key in ["energy","hunger","health"]:
 			if not _int_ok(v.get(key),0,100):return false
 		if (v.health==0)==v.alive:return false
@@ -634,6 +842,11 @@ func restore(data:Dictionary)->bool:
 	var camp_access=probe._approach(probe.buildings[0])
 	if camp_access.is_empty():return false
 	var anchor=camp_access[0]
+	if not wave.is_empty():
+		for unit in wave.units:
+			var pos:=Vector2i(int(unit.x),int(unit.y))
+			if temp[pos.y*WIDTH+pos.x].terrain=="water":return false
+			if unit.hp>0 and (occupied.has(pos) or not wave.resolved and probe._path(pos,camp_access).is_empty()):return false
 	var expected_workers={}
 	var expected_home={}
 	for v in data.villagers:
@@ -665,7 +878,9 @@ func restore(data:Dictionary)->bool:
 	buildings.assign(data.buildings.duplicate(true))
 	for b in buildings:
 		for key in ["id","x","y","width","height","level","workers","capacity","build_left"]:b[key]=int(b[key])
-		b.progress=float(b.progress)
+		if b.upgrading:b.progress=1.0-float(b.build_left)/6.0
+		elif b.complete:b.progress=1.0
+		else:b.progress=1.0-float(b.build_left)/float(maxi(1,int(TYPES[b.type].build_seconds)))
 	villagers.assign(data.villagers.duplicate(true))
 	for v in villagers:
 		for key in ["id","home_id","work_id","x","y","target_x","target_y","energy","hunger","health","work_ticks"]:v[key]=int(v[key])
@@ -680,4 +895,13 @@ func restore(data:Dictionary)->bool:
 	_dirty_jobs=data.dirty_jobs
 	last_relief_day=int(data.get("last_relief_day",-2))
 	prosperity_claimed=bool(data.get("prosperity_claimed",false))
+	raid_wave=data.get("raid_wave",{}).duplicate(true)
+	if not raid_wave.is_empty():
+		raid_wave.day=int(raid_wave.day);raid_wave.required=int(raid_wave.required)
+		for unit in raid_wave.units:
+			for key in ["id","x","y","hp","facing"]:unit[key]=int(unit[key])
+		for key in raid_wave.spent:raid_wave.spent[key]=int(raid_wave.spent[key])
+		for hit in raid_wave.hits:
+			for key in ["guard","enemy","clock"]:hit[key]=int(hit[key])
+			for key in ["from","to"]:hit[key]=[int(hit[key][0]),int(hit[key][1])]
 	return true

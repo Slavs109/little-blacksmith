@@ -18,3 +18,9 @@
 - Real construction/placement, autonomous workers, actual production chains, guard protection and scheduled threat, upgrade and isolated save.
 - Original colorful dimensional isometric golden assets and native HUD, compact controls and five SFX-only cues.
 - Exact signed prototype checks pass; device and owner prototype approval pending.
+
+## 0.4.0-rebuild (internal development candidate)
+- Added spatial hostile raids, guard pursuit and limited melee interception, real attack events, and directional attack/hurt/death sprites.
+- Prioritize effective defense coverage when staffing; regression cases include distant-first and higher-tier distant posts.
+- Recruit new residents when village housing and provisions permit; preserve old-world saves.
+- Correct migration timing/roster messages and stale initial pause message.
