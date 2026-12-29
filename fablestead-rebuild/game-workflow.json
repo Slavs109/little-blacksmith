@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "stages": {
+    "concept": {
+      "evidence": {
+        "design": "GAME_DESIGN.md",
+        "references": "docs/REFERENCE_REVIEW.md"
+      },
+      "owner_approval": "Hybrid village life + defense (recommended)",
+      "passed_commit": "uncommitted"
+    }
+  }
+}
