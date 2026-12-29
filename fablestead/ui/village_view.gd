@@ -17,7 +17,6 @@ const WALK_BRAKE := 5.8
 const MOTION_STEP := 1.0/60.0
 const ARRIVAL_EPS := .008
 const MAX_LABEL_OFFSET := 82.0
-const SEASON_GRASS := {"Spring":[Color("#9eaf73"),Color("#aab77d"),Color("#a4b479")],"Summer":[Color("#839d60"),Color("#94a96b"),Color("#8aa163")],"Autumn":[Color("#b6a06d"),Color("#c4b17b"),Color("#b5ad77")],"Winter":[Color("#dce3df"),Color("#ccd9d7"),Color("#d4dedb")]}
 var sim
 var selected_id := 0
 var time_speed := 1
@@ -67,6 +66,13 @@ func _ready() -> void:
 			if tex != null:
 				_textures[key]=tex
 				_asset_count+=1
+		# Optional owner-only terrain props are separate from the 14 original
+	# sprite count; public code-only fallback keeps the same native layout.
+	for key: String in ["terrain_pine","terrain_rocks","terrain_stump"]:
+		var path:=ART_DIR+key+".png"
+		if ResourceLoader.exists(path):
+			var tex:=load(path) as Texture2D
+			if tex!=null:_textures[key]=tex
 	resized.connect(queue_redraw)
 
 func set_simulation(value) -> void:
@@ -562,9 +568,12 @@ func _draw_building(row: Dictionary,at: Vector2,tint: Color) -> void:
 	if kind=="camp":
 		if not _sprite("camp",at,tall,tint):_camp(at,tall)
 	elif kind=="road":
-		_diamond(at,Color("#a6a395"),Color("#797c70"))
+		# Actual built logistics segments retain a visible stone treatment
+		# distinct from purely decorative worn walking lanes.
+		_diamond(at,Color("#a5a28e"),Color("#777d6c"))
+		_diamond(at+Vector2(0,-1),Color("#bbb69e"))
 		for i in 4:
-			draw_line(at+Vector2(-_tw*.32+float(i)*_tw*.17,-_tw*.06-float(i)*_tw*.03),at+Vector2(-_tw*.03+float(i)*_tw*.17,_tw*.08-float(i)*_tw*.03),Color("#767b70"),2,true)
+			draw_line(at+Vector2(-_tw*.32+float(i)*_tw*.17,-_tw*.06-float(i)*_tw*.03),at+Vector2(-_tw*.03+float(i)*_tw*.17,_tw*.08-float(i)*_tw*.03),Color("#8c8a77"),1.4,true)
 		tall=_tw*.35
 	elif kind=="discovery":
 		draw_rect(Rect2(at-Vector2(_tw*.18,_tw*.22),Vector2(_tw*.36,_tw*.22)),Color("#9e7547"))
@@ -619,6 +628,161 @@ func _draw_person(v: Dictionary,at: Vector2,tint: Color) -> void:
 	draw_set_transform(Vector2.ZERO,0.0,Vector2.ONE)
 	_hits.append({"id":id,"point":at-Vector2(0,h*.43),"radius":maxf(18.0,h*.47)})
 
+# Native lookdev is a deterministic presentation layer: continuous shared
+# corner colors and hand-cut detail triangles, never a change to map rules.
+const MEADOW := {
+	"Spring":[Color("#a2b279"),Color("#829859"),Color("#c6bc83")],
+	"Summer":[Color("#9bae72"),Color("#778e53"),Color("#c4b677")],
+	"Autumn":[Color("#b8aa77"),Color("#92935b"),Color("#dbbf8a")],
+	"Winter":[Color("#d4ded3"),Color("#b8c7c3"),Color("#f0ead7")],
+}
+var _lookdev_stats:Dictionary={}
+var _lookdev_cells:Array[Dictionary]=[]
+var _terrain_key:=""
+var _terrain_trees:Dictionary={}
+var _terrain_ground:Dictionary={}
+
+func _terrain_hash(x:int,y:int,salt:int)->float:
+	# Stable integer arithmetic; no sim RNG consumption.
+	return float(posmod((x*73856093)^(y*19349663)^(_displayed_seed*83492791)^(salt*42831),104729))/104728.0
+
+func _terrain_noise(p:Vector2,scale:float,salt:int)->float:
+	var q:=p/scale
+	var a:=Vector2i(floori(q.x),floori(q.y))
+	var f:=q-Vector2(a)
+	f=f*f*(Vector2(3,3)-2*f)
+	var top:=lerpf(_terrain_hash(a.x,a.y,salt),_terrain_hash(a.x+1,a.y,salt),f.x)
+	var bottom:=lerpf(_terrain_hash(a.x,a.y+1,salt),_terrain_hash(a.x+1,a.y+1,salt),f.x)
+	return lerpf(top,bottom,f.y)
+
+func _meadow_color(p:Vector2,season:String)->Color:
+	var colors:Array=MEADOW.get(season,MEADOW.Spring)
+	var broad:=_terrain_noise(p,5.2,19)
+	var fine:=_terrain_noise(p,2.0,71)
+	var c:Color=(colors[0] as Color).lerp(colors[1],smoothstep(.38,.83,broad)*.74)
+	c=c.lerp(colors[2],smoothstep(.65,.15,broad)*.62)
+	return c.lerp(colors[2],fine*.09)
+
+func _environment_layout(occupied:Dictionary,roads:Dictionary,planned:Dictionary)->void:
+	var signature:=str(_displayed_seed)+":"+str(_bounds)+":"+str(occupied.keys())+":"+str(roads.keys())+":"+str(planned.keys())
+	if signature==_terrain_key:return
+	_terrain_key=signature
+	_terrain_trees.clear()
+	_terrain_ground.clear()
+	# Cache an intentionally bounded full map; huge invalid/migrated geometry
+	# keeps its safe continuous ground and roads without new decor allocation.
+	if _bounds.x*_bounds.y>3200:return
+	var candidates:Array[Dictionary]=[]
+	for y in _bounds.y:
+		for x in _bounds.x:
+			var cell:=Vector2i(x,y)
+			if occupied.has(cell) or roads.has(cell) or planned.has(cell):continue
+			var edge:=mini(mini(x,_bounds.x-1-x),mini(y,_bounds.y-1-y))
+			var patch:=_terrain_noise(Vector2(cell),4.2,103)
+			var small:=_terrain_hash(x,y,113)
+			var ground_clear:=true
+			for b in occupied:
+				if (b as Vector2i).distance_to(cell)<1.35:ground_clear=false;break
+			if ground_clear:
+				for b in planned:
+					if (b as Vector2i).distance_to(cell)<1.25:ground_clear=false;break
+			if ground_clear and (small<.48 or (patch>.63 and small<.78)):
+				_terrain_ground[cell]={"style":"stone" if small<.1 else ("flower" if small>.34 and small<.43 else "grass"),"offset":Vector2(_terrain_hash(x,y,116)-.5,_terrain_hash(x,y,117)-.5)*.45,"r":small}
+			# Forests gather near edges in natural pockets rather than a
+			# tile-wide random scatter. Keep all exact planned sites clear.
+			if edge>4 or patch<.45 or small>.67:continue
+			var clear:=true
+			for b in occupied:
+				if (b as Vector2i).distance_to(cell)<2.25:clear=false;break
+			if not clear:continue
+			for b in planned:
+				if (b as Vector2i).distance_to(cell)<1.85:clear=false;break
+			if not clear:continue
+			candidates.append({"cell":cell,"score":patch*.8+small*.2})
+	candidates.sort_custom(func(a,b):return float(a.score)>float(b.score))
+	for row:Dictionary in candidates:
+		var cell:Vector2i=row.cell
+		if _terrain_trees.size()>=28:break
+		# Spacing keeps the inherited paper silhouettes distinct and
+		# avoids a merged wall of foliage on the camera foreground.
+		var clear:=true
+		for other in _terrain_trees:
+			if (other as Vector2i).distance_to(cell)<1.42:clear=false;break
+		if not clear:continue
+		_terrain_trees[cell]={"scale":.83+_terrain_hash(cell.x,cell.y,147)*.36,"pine":_terrain_hash(cell.x,cell.y,153)<.42,"shade":_terrain_hash(cell.x,cell.y,161)}
+		_terrain_ground.erase(cell)
+	# A handful of authentic small paper-cut accents reuse the studio
+	# silhouettes where available. Their native geometry fallback remains a
+	# grass/stone patch; these are decorative, not harvestable entities.
+	var props:=0
+	for cell:Vector2i in _terrain_ground:
+		if props>=6:break
+		var row:Dictionary=_terrain_ground[cell]
+		if String(row.style)!="stone":continue
+		var near_wood:=false
+		for tree in _terrain_trees:
+			if (tree as Vector2i).distance_to(cell)<2.1:near_wood=true;break
+		if not near_wood:continue
+		row.prop="terrain_stump" if props%3==0 else "terrain_rocks"
+		props+=1
+
+func _lookdev_fingerprint()->String:
+	return str(_terrain_trees)+str(_terrain_ground)
+
+func _batch_polygon(batch:Dictionary,points:PackedVector2Array,color:Color)->void:
+	if points.size()<3:return
+	var begin:int=batch.vertices.size()
+	for p in points:
+		batch.vertices.append(p)
+		batch.colors.append(color)
+	for i in range(1,points.size()-1):
+		batch.indices.append(begin)
+		batch.indices.append(begin+i)
+		batch.indices.append(begin+i+1)
+
+func _batch_draw(batch:Dictionary)->void:
+	if not batch.indices.is_empty():
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),batch.indices,batch.vertices,batch.colors)
+
+func _new_batch()->Dictionary:
+	return {"vertices":PackedVector2Array(),"colors":PackedColorArray(),"indices":PackedInt32Array()}
+
+func _path_tile(batch:Dictionary,cell:Vector2i,roads:Dictionary,radius:float,color:Color)->void:
+	# Rounded worn lane shoulder and interior. Same width at shared
+	# midpoint; visually joins actual presentation-route neighbors.
+	var center:=Vector2(cell)
+	var points:=PackedVector2Array()
+	for i in 10:
+		var angle:=float(i)*TAU/10.0
+		points.append(_project(center+Vector2(cos(angle),sin(angle))*radius))
+	_batch_polygon(batch,points,color)
+	for direction:Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+		if not roads.has(cell+direction):continue
+		var end:=center+Vector2(direction)*.5
+		var side:=Vector2(-direction.y,direction.x)*radius
+		_batch_polygon(batch,PackedVector2Array([_project(center+side),_project(end+side),_project(end-side),_project(center-side)]),color)
+
+func _grass_detail(batch:Dictionary,cell:Vector2i,row:Dictionary,season:String,dim:Color)->void:
+	var at:=_project(Vector2(cell)+(row.offset as Vector2))
+	var h:=_tw*(.104+.035*float(row.r))
+	var w:=_tw*.052
+	if String(row.style)=="stone":
+		var stone:=Color("#91977f") if season!="Winter" else Color("#a5b1ac")
+		_batch_polygon(batch,PackedVector2Array([at+Vector2(-w*1.7,1),at+Vector2(-w*.3,-h*.48),at+Vector2(w*.8,-h*.6),at+Vector2(w*1.9,0),at+Vector2(0,h*.30)]),stone*dim)
+		_batch_polygon(batch,PackedVector2Array([at+Vector2(-w*1.7,1),at+Vector2(-w*.3,-h*.48),at+Vector2(w*.8,-h*.6),at+Vector2(w*.1,0)]),stone.lightened(.16)*dim)
+		return
+	var shade:=Color("#667d48") if season!="Winter" else Color("#96a69a")
+	if season=="Autumn":shade=Color("#867b4b")
+	for blade in 3:
+		var base:=at+Vector2((blade-1)*w,.3*blade)
+		var tip:=base+Vector2((blade-1)*w*.7,-h*(.7+.15*float(blade%2)))
+		_batch_polygon(batch,PackedVector2Array([base-Vector2(w*.35,0),tip,base+Vector2(w*.35,0)]),shade.lerp(Color("#d7d8a0"),float(blade)*.09)*dim)
+	if String(row.style)=="flower" and season in ["Spring","Summer"]:
+		var petal:=Color("#e4c887") if float(row.r)>.38 else Color("#eee0b9")
+		var tip:=at+Vector2(w*.2,-h*.85)
+		_batch_polygon(batch,PackedVector2Array([tip+Vector2(0,-w*.6),tip+Vector2(w*.55,0),tip+Vector2(0,w*.6),tip+Vector2(-w*.55,0)]),petal*dim)
+
+
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO,size),Color("#e1e5ca"))
 	if sim==null or size.x<30 or size.y<30:
@@ -630,14 +794,20 @@ func _draw() -> void:
 	_label_requests.clear()
 	_label_rects.clear()
 	_hidden_label_count=0
-	var palette: Array=SEASON_GRASS.get(sim.season,SEASON_GRASS.Spring)
+	var season:String=sim.season
 	var dim:=Color(.81,.86,.94) if float(sim.hour)<7 or float(sim.hour)>=20 else Color.WHITE
 	var first:=_project(Vector2.ZERO)
 	var last:=_project(Vector2(_bounds.x-1,_bounds.y-1))
 	var corners:=PackedVector2Array([first+Vector2(0,-_tw*.25),_project(Vector2(_bounds.x-1,0))+Vector2(_tw*.5,0),last+Vector2(0,_tw*.25),_project(Vector2(0,_bounds.y-1))+Vector2(-_tw*.5,0)])
 	var shadow:=PackedVector2Array()
-	for p in corners:shadow.append(p+Vector2(0,8))
-	draw_colored_polygon(shadow,Color("#b5c093"))
+	for p in corners:shadow.append(p+Vector2(0,9))
+	draw_colored_polygon(shadow,Color("#a7b394"))
+	# Small layered paper-board cut edges, not a new terrain elevation.
+	var lip:=Vector2(0,clampf(_tw*.12,3.0,8.0))
+	var edge_light:=Color("#a8a171") if season!="Winter" else Color("#b6c3bd")
+	var edge_dark:=Color("#879667") if season!="Winter" else Color("#a4b6af")
+	draw_colored_polygon(PackedVector2Array([corners[1],corners[2],corners[2]+lip,corners[1]+lip]),edge_dark*dim)
+	draw_colored_polygon(PackedVector2Array([corners[2],corners[3],corners[3]+lip,corners[2]+lip]),edge_light*dim)
 	var occupied:={}
 	var roads:={}
 	var planned:={}
@@ -656,32 +826,61 @@ func _draw() -> void:
 	var ground_points:=PackedVector2Array()
 	var ground_colors:=PackedColorArray()
 	var ground_indices:=PackedInt32Array()
-	var ground_lines:=PackedVector2Array()
+	var shoulder:=_new_batch()
+	var lane:=_new_batch()
+	var details:=_new_batch()
+	_environment_layout(occupied,roads,planned)
+	_lookdev_stats={"ground_tiles":0,"detail_triangles":0,"trees":0,"invalid_details":0,"shared_corner_mismatches":0}
+	_lookdev_cells.clear()
+	var corners_seen:Dictionary={}
 	var shown_plots:Array[Dictionary]=[]
 	for y in range(region.position.y,region.end.y):
 		for x in range(region.position.x,region.end.x):
 			var p:=_project(Vector2(x,y))
 			if not _on_screen(p,_tw):continue
-			var c:Color=palette[posmod(x*29+y*47+_displayed_seed*3,3)]
 			var cell:=Vector2i(x,y)
-			if roads.has(cell):c=Color("#c8b18a") if sim.season!="Winter" else Color("#bdc4b4")
-			var corners2:=PackedVector2Array([p+Vector2(0,-_tw*.25),p+Vector2(_tw*.5,0),p+Vector2(0,_tw*.25),p+Vector2(-_tw*.5,0)])
 			var begin:=ground_points.size()
-			for point in corners2:
-				ground_points.append(point)
-				ground_colors.append(c*dim)
+			# Adjacent cells share the exact same sampled world vertices,
+			# removing the geometric checkerboard without a shader/texture.
+			for offset:Vector2 in [Vector2(-.5,-.5),Vector2(.5,-.5),Vector2(.5,.5),Vector2(-.5,.5)]:
+				var world:=Vector2(cell)+offset
+				var color:=_meadow_color(world,season)*dim
+				ground_points.append(_project(world))
+				ground_colors.append(color)
+				var key:=Vector2i(world*2.0)
+				if corners_seen.has(key) and corners_seen[key]!=color:_lookdev_stats.shared_corner_mismatches+=1
+				corners_seen[key]=color
 			for index in [0,1,2,0,2,3]:ground_indices.append(begin+index)
-			# Two edges per tile; adjoining tiles share the other edges.
-			ground_lines.append(corners2[0]);ground_lines.append(corners2[1])
-			ground_lines.append(corners2[1]);ground_lines.append(corners2[2])
+			_lookdev_stats.ground_tiles+=1
+			if roads.has(cell):
+				var path_edge:=Color("#a39775") if season!="Winter" else Color("#a3b0a7")
+				var path_color:=Color("#cbbb97") if season!="Winter" else Color("#bec8bb")
+				_path_tile(shoulder,cell,roads,.37,path_edge*dim)
+				_path_tile(lane,cell,roads,.29,path_color*dim)
+			if _terrain_ground.has(cell):
+				if occupied.has(cell) or roads.has(cell) or planned.has(cell):_lookdev_stats.invalid_details+=1
+				_grass_detail(details,cell,_terrain_ground[cell],season,dim)
+				_lookdev_cells.append({"cell":cell,"type":"ground"})
 			if planned.has(cell) and _plot_markers:
 				shown_plots.append({"site":planned[cell],"point":p})
-	# One native indexed CanvasItem submission for all visible colored
-	# diamonds, one line batch for seams. No extra per-tile scene nodes.
+	# Four bounded native batches, no additional scene nodes. The base
+	# also supplies continuous daylight/seasonal color to all terrain.
 	if not ground_indices.is_empty():
 		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),ground_indices,ground_points,ground_colors)
-	if not ground_lines.is_empty():
-		draw_multiline(ground_lines,Color(.32,.38,.24,.09),1.0,true)
+	_batch_draw(shoulder)
+	_batch_draw(lane)
+	_batch_draw(details)
+	# Small below-foot accents are painted before plot/building markers
+	# and have no hit targets or gameplay flags.
+	var prop_count:=0
+	for cell:Vector2i in _terrain_ground:
+		var row:Dictionary=_terrain_ground[cell]
+		if not row.has("prop"):continue
+		var at:=_project(Vector2(cell)+(row.offset as Vector2))
+		if not _on_screen(at,_tw):continue
+		if _sprite(String(row.prop),at,_tw*.25,dim):prop_count+=1
+	_lookdev_stats.props=prop_count
+	_lookdev_stats.detail_triangles=(shoulder.indices.size()+lane.indices.size()+details.indices.size())/3
 	for item in shown_plots:
 		var site:Dictionary=item.site
 		var p:Vector2=item.point
@@ -696,20 +895,16 @@ func _draw() -> void:
 			if language=="es":plot_title=String({"house":"Casa","farm":"Campo","lumber":"Bosque","workshop":"Taller","market":"Mercado","granary":"Granero","mill":"Molino","well":"Pozo","road":"Camino","scout":"Explorar"}.get(String(site.type),plot_title))
 			_request_label("site_"+String(site.id),plot_title,p+Vector2(0,-_tw*.35),90,true)
 	var items:Array[Dictionary]=[]
-	# Sparse woodland with no obscuring trees directly around camp/worksites.
-	for y in range(region.position.y,region.end.y):
-		for x in range(region.position.x,region.end.x):
-			var cell:=Vector2i(x,y)
-			var at:=_project(Vector2(x,y))
-			if not _on_screen(at,_tw*1.5) or occupied.has(cell) or roads.has(cell) or planned.has(cell):continue
-			if posmod((x*73856093)^(y*19349663)^(_displayed_seed*83492791),17)!=0:continue
-			var clear:=true
-			for b in occupied:
-				if (b as Vector2i).distance_to(cell)<2.25:clear=false;break
-			if not clear:continue
-			for site_cell in planned:
-				if (site_cell as Vector2i).distance_to(cell)<1.6:clear=false;break
-			if clear:items.append({"depth":at.y,"kind":"tree","at":at})
+	# The deterministic woodland layout is cached across redraws. Depth
+	# sorting and the original exact rendering/hit paths remain unchanged.
+	for cell:Vector2i in _terrain_trees:
+		var at:=_project(Vector2(cell))
+		if not _on_screen(at,_tw*1.5):continue
+		if occupied.has(cell) or roads.has(cell) or planned.has(cell):_lookdev_stats.invalid_details+=1
+		var row:Dictionary=_terrain_trees[cell]
+		items.append({"depth":at.y,"kind":"tree","at":at,"row":row})
+		_lookdev_stats.trees+=1
+		_lookdev_cells.append({"cell":cell,"type":"tree"})
 	for b:Dictionary in sim.buildings:
 		var at:=_project(Vector2(float(b.x),float(b.y)))
 		if _on_screen(at,_tw*1.65):items.append({"depth":at.y,"kind":"building","at":at,"row":b})
@@ -722,8 +917,14 @@ func _draw() -> void:
 	for item:Dictionary in items:
 		match item.kind:
 			"tree":
-				_ellipse(item.at,Vector2(_tw*.32,_tw*.12),Color(.19,.24,.14,.18))
-				if not _sprite("tree",item.at,_tw*1.26,dim):_tree_fallback(item.at,_tw*1.05)
+				var scale:=float(item.row.scale)
+				var tree_height:=_tw*1.30*scale
+				var tree_dim:=dim.lerp(Color("#d0b286"),.26 if season=="Autumn" else 0.0)
+				if season=="Winter":tree_dim=tree_dim.lerp(Color("#c9d4ce"),.40)
+				tree_dim=tree_dim.lerp(Color("#b9c49c"),float(item.row.shade)*.20)
+				_ellipse(item.at,Vector2(_tw*.34*scale,_tw*.12*scale),Color(.19,.24,.14,.22))
+				var tree_key:="terrain_pine" if bool(item.row.pine) and _textures.has("terrain_pine") else "tree"
+				if not _sprite(tree_key,item.at,tree_height,tree_dim):_tree_fallback(item.at,tree_height*.85)
 			"building":
 				_draw_building(item.row,item.at,dim)
 				if item.row.type!="house" or int(item.row.id)==selected_building or _level(item.row)>1:

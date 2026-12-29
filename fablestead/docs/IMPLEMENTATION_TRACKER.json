@@ -80,6 +80,20 @@
       "status": "tested",
       "acceptance": "Actual exact signed package CRC/signature, fixtures and native extracted-runtime tests",
       "evidence": "18,186 source and 18,072 packed; TEST_REPORT.md"
+    },
+    {
+      "id": "environment-lookdev",
+      "owner": "art director",
+      "status": "tested",
+      "acceptance": "Organic paper-craft terrain, matching props, selected plot clarity, no gameplay changes",
+      "evidence": "66 headless, 84/84 desktop GL each; 35 private asset tests; independent keep; TEST_REPORT.md"
+    },
+    {
+      "id": "paper-ui-lookdev",
+      "owner": "UX director",
+      "status": "tested",
+      "acceptance": "Resource stamp, parchment, contrast, preserved UI control layout and stable actions",
+      "evidence": "34/34 UI guard, actual 100/100 rendered suite at two resolutions; TEST_REPORT.md"
     }
   ]
 }

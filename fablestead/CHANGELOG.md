@@ -1,4 +1,8 @@
 # Changelog
+## 0.4.0-prototype (code 4)
+- Native organic meadow shading, softened terrain seams, layered paper edge, styled lanes, clustered varied trees, seasonal accents. Three authentic supplemental private props; all existing artwork preserved.
+- Premium parchment UI, original resource stamp icons and improved contrast while preserving controls and behavior.
+- Independent matched visual review, 18,321 source/18,172 compiled runtime regression checks, 200 ordinary GL scene checks, no native Android device verification.
 ## 0.3.0-prototype (code 3)
 - Adopt executable shared resource routing, stage gates, asset passports, art bible, portable Claude/Codex skills and evidence tracker.
 - Native visual occupied-plot routes, smooth acceleration/braking, distance-driven decorative motion, explicit selected resident states and bounded label layout.

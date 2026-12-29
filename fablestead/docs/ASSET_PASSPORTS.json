@@ -147,6 +147,36 @@
       "type": "original procedural PCM",
       "rights": "original studio code, no external recordings",
       "status": "75 native waveform and settings checks in 0.2; phone listening pending"
+    },
+    {
+      "asset_id": "terrain_pine",
+      "source": "owner-only existing original studio draft sprite crop",
+      "type": "2D texture",
+      "rig_family": "none; static scenery",
+      "role": "conifer variation",
+      "rights": "owner-only preview; public redistribution not verified",
+      "public_fallback": "original Godot geometry",
+      "status": "actual 0.4 native asset checks and in-engine rendered integration passed; production clearance and owner approval pending"
+    },
+    {
+      "asset_id": "terrain_rocks",
+      "source": "owner-only existing original studio draft sprite crop",
+      "type": "2D texture",
+      "rig_family": "none; static scenery",
+      "role": "ground rock cluster",
+      "rights": "owner-only preview; public redistribution not verified",
+      "public_fallback": "original Godot geometry",
+      "status": "actual 0.4 native asset checks and in-engine rendered integration passed; production clearance and owner approval pending"
+    },
+    {
+      "asset_id": "terrain_stump",
+      "source": "owner-only existing original studio draft sprite crop",
+      "type": "2D texture",
+      "rig_family": "none; static scenery",
+      "role": "decorative cut stump",
+      "rights": "owner-only preview; public redistribution not verified",
+      "public_fallback": "original Godot geometry",
+      "status": "actual 0.4 native asset checks and in-engine rendered integration passed; production clearance and owner approval pending"
     }
   ],
   "compatibility": {

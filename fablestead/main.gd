@@ -4,14 +4,23 @@ extends Control
 const Simulation := preload("res://sim/village_sim.gd")
 const VillageView := preload("res://ui/village_view.gd")
 const INK := Color("#263e35")
-const MUTED := Color("#6e7560")
-const PAPER := Color("#f8f1de")
-const PALE := Color("#efe5c9")
-const LEAF := Color("#4d7356")
-const GOLD := Color("#b58d53")
-const WARN := Color("#ae6650")
+const MUTED := Color("#555c4b")
+const PAPER := Color("#fbf4e4")
+const PALE := Color("#f1e7ce")
+const LEAF := Color("#355b43")
+const GOLD := Color("#947044")
+const WARN := Color("#914c39")
 const MAX_SAVE_BYTES := 2*1024*1024
 const RESOURCES := ["food","grain","wood","tools","coins"]
+# Ethnographic ledger stamps: warm ink on distinct, muted paper stocks.
+# Shapes are original CanvasItem drawings, not font-dependent emoji or new controls.
+const RESOURCE_PAPERS := {
+	"food":["#e7ead3","#496744"],
+	"grain":["#f3e7c9","#76571f"],
+	"wood":["#e9dfca","#795c3a"],
+	"tools":["#e3e9e3","#506760"],
+	"coins":["#f0e2c3","#76551f"]
+}
 const SPANISH := {
 	"Food":"Comida","Grain":"Grano","Wood":"Madera","Tools":"Herramientas","Coins":"Monedas",
 	"Spring":"Primavera","Summer":"Verano","Autumn":"Otoño","Winter":"Invierno",
@@ -161,15 +170,35 @@ func _make_theme() -> Theme:
 		t.set_color("font_hover_color",typ,INK)
 		t.set_color("font_pressed_color",typ,Color.WHITE)
 		t.set_color("font_focus_color",typ,INK)
-		t.set_color("font_disabled_color",typ,Color("#9c9d88"))
+		t.set_color("font_disabled_color",typ,Color("#5f5f55"))
 	for typ in ["Button","OptionButton"]:
-		t.set_stylebox("normal",typ,_style(PALE,Color("#cdbf9f"),7,8))
-		t.set_stylebox("hover",typ,_style(Color("#e6dbba"),GOLD,7,8))
-		t.set_stylebox("pressed",typ,_style(LEAF,LEAF,7,8))
-		t.set_stylebox("disabled",typ,_style(Color("#e6e0d0"),Color("#d5d0bf"),7,8))
-		t.set_stylebox("focus",typ,_style(Color(0,0,0,0),GOLD,7,1))
+		t.set_stylebox("normal",typ,_paper_button(PALE,Color("#b8a787")))
+		t.set_stylebox("hover",typ,_paper_button(Color("#f7edd6"),GOLD))
+		t.set_stylebox("pressed",typ,_paper_button(LEAF,Color("#263e35")))
+		t.set_stylebox("hover_pressed",typ,_paper_button(Color("#42694d"),INK))
+		t.set_stylebox("disabled",typ,_paper_button(Color("#e6e0d0"),Color("#cec6b4")))
+		var focus:=_style(Color(0,0,0,0),Color("#795222"),7,1)
+		focus.set_border_width_all(2)
+		t.set_stylebox("focus",typ,focus)
+		t.set_color("font_hover_pressed_color",typ,Color.WHITE)
 		t.set_constant("h_separation",typ,6)
+	# Important verbs are green ink, whereas navigation and secondary controls
+	# remain light paper. Text contrasts are explicit for every native state.
+	t.set_type_variation("LedgerAction",&"Button")
+	for state: String in ["normal","hover","pressed","hover_pressed"]:
+		var tint:=LEAF if state=="normal" else (Color("#42694d") if state=="hover" else INK)
+		t.set_stylebox(state,"LedgerAction",_paper_button(tint,Color("#263e35")))
+	for state: String in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color","font_focus_color"]:
+		t.set_color(state,"LedgerAction",Color("#fff9ea"))
+	t.set_color("font_disabled_color","LedgerAction",Color("#5f5f55"))
+	var action_focus:=_style(Color(0,0,0,0),Color("#fff4d5"),7,1)
+	action_focus.set_border_width_all(2)
+	t.set_stylebox("focus","LedgerAction",action_focus)
 	t.set_stylebox("panel","PanelContainer",_style(PAPER,Color("#cbbd9b"),11,10))
+	var dividing_rule:=StyleBoxLine.new()
+	dividing_rule.color=Color("#bbaa86")
+	dividing_rule.thickness=1
+	t.set_stylebox("separator","HSeparator",dividing_rule)
 	t.set_stylebox("normal","LineEdit",_style(Color("#fffaf0"),GOLD,6,8))
 	t.set_stylebox("focus","LineEdit",_style(Color(0,0,0,0),LEAF,6,1))
 	t.set_stylebox("background","ProgressBar",_style(Color("#e2d9c0"),Color("#cbbd9b"),4,0))
@@ -181,6 +210,51 @@ func _make_theme() -> Theme:
 	t.set_font_size("font_size","PopupMenu",20)
 	t.set_constant("v_separation","PopupMenu",12)
 	return t
+
+func _paper_button(fill:Color,border:Color)->StyleBoxFlat:
+	var box:=_style(fill,border,7,8)
+	# A lower paper edge gives depth without changing content margins, hitboxes
+	# or native button geometry.
+	box.border_width_bottom=2
+	return box
+
+func _resource_stamp(label:Label,key:String)->void:
+	# Keep the existing amount text and both translations unobscured; if a
+	# large amount consumes the available width, the ornament simply disappears.
+	var measured:=label.get_theme_font("font").get_string_size(label.text,HORIZONTAL_ALIGNMENT_LEFT,-1,label.get_theme_font_size("font_size")).x
+	if measured+28.0>label.size.x:return
+	var ink:=Color(String(RESOURCE_PAPERS[key][1]))
+	var at:=Vector2(label.size.x-11.0,label.size.y*.56)
+	var points:=PackedVector2Array()
+	match key:
+		"food": # Apple with two lobes and leaf.
+			label.draw_circle(at+Vector2(-3,1),5.5,ink)
+			label.draw_circle(at+Vector2(3,1),5.5,ink)
+			label.draw_line(at+Vector2(0,-4),at+Vector2(2,-10),ink,1.6,true)
+			label.draw_colored_polygon(PackedVector2Array([at+Vector2(1,-6),at+Vector2(4,-10),at+Vector2(8,-9),at+Vector2(5,-5)]),ink)
+		"grain": # Wheat ear.
+			label.draw_line(at+Vector2(-4,9),at+Vector2(3,-10),ink,1.6,true)
+			for i in range(3):
+				var y:float=-7.0+i*5.0
+				var x:float=2.0-i*1.7
+				label.draw_colored_polygon(PackedVector2Array([at+Vector2(x,y+3),at+Vector2(x-6,y-2),at+Vector2(x-5,y+3)]),ink)
+				label.draw_colored_polygon(PackedVector2Array([at+Vector2(x,y+2),at+Vector2(x+7,y-2),at+Vector2(x+5,y+3)]),ink)
+		"wood": # Cross-cut timber with growth rings.
+			label.draw_colored_polygon(PackedVector2Array([at+Vector2(-7,-6),at+Vector2(5,-9),at+Vector2(9,1),at+Vector2(-4,5)]),ink)
+			label.draw_circle(at+Vector2(-4,1),6,ink)
+			label.draw_arc(at+Vector2(-4,1),3.5,0.0,TAU,14,Color("#f3e7cd"),1,true)
+			label.draw_arc(at+Vector2(-4,1),1.6,0.0,TAU,10,Color("#f3e7cd"),1,true)
+		"tools": # Hammer with a flat peen.
+			label.draw_line(at+Vector2(-6,8),at+Vector2(2,-4),ink,3.0,true)
+			points=PackedVector2Array([Vector2(-5,-9),Vector2(8,-4),Vector2(5,2),Vector2(-8,-3)])
+			for i in points.size():points[i]+=at
+			label.draw_colored_polygon(points,ink)
+		"coins": # Embossed coin, not a currency glyph.
+			label.draw_circle(at+Vector2(3,3),7.5,ink)
+			label.draw_circle(at+Vector2(-2,-2),8.5,Color("#f4e6c7"))
+			label.draw_arc(at+Vector2(-2,-2),8.0,0.0,TAU,22,ink,1.8,true)
+			label.draw_arc(at+Vector2(-2,-2),5.5,0.0,TAU,18,ink,1.0,true)
+			label.draw_colored_polygon(PackedVector2Array([at+Vector2(-2,-5),at+Vector2(1,-2),at+Vector2(-2,1),at+Vector2(-5,-2)]),ink)
 
 func _vbox(sep:=6) -> VBoxContainer:
 	var v:=VBoxContainer.new()
@@ -210,7 +284,12 @@ func _button(en: String,es: String="",width:=0,height:=43) -> Button:
 
 func _panel(fill:=PAPER,border:=Color("#cbbd9b"),pad:=10) -> PanelContainer:
 	var p:=PanelContainer.new()
-	p.add_theme_stylebox_override("panel",_style(fill,border,10,pad))
+	var sheet:=_style(fill,border,10,pad)
+	sheet.border_width_bottom=2
+	sheet.shadow_color=Color(.22,.17,.10,.13)
+	sheet.shadow_size=2
+	sheet.shadow_offset=Vector2(0,2)
+	p.add_theme_stylebox_override("panel",sheet)
 	return p
 
 func _section(parent: VBoxContainer,en: String,es: String) -> void:
@@ -229,7 +308,7 @@ func _option(keys: Array,display: Array,width:=0) -> OptionButton:
 
 func _build_ui() -> void:
 	var background:=ColorRect.new()
-	background.color=Color("#e9e1cc")
+	background.color=Color("#e6dcc5")
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	background.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	add_child(background)
@@ -252,7 +331,7 @@ func _build_ui() -> void:
 	_build_settings()
 
 func _build_header(column: VBoxContainer) -> void:
-	var header:=_panel(Color("#f9f3e4"),Color("#b9ac8d"),10)
+	var header:=_panel(Color("#fbf4e4"),Color("#ad9c79"),10)
 	column.add_child(header)
 	var row:=_hbox(9)
 	header.add_child(row)
@@ -264,17 +343,23 @@ func _build_header(column: VBoxContainer) -> void:
 	_register(subtitle,"A VILLAGE CHRONICLE","CRÓNICA DE ALDEA")
 	brand.add_child(subtitle)
 	for resource: String in RESOURCES:
-		var card:=_panel(Color("#e6e3c9") if resource=="food" else Color("#eee5cc"),Color("#d7c9a5"),7)
+		var stock:Array=RESOURCE_PAPERS[resource]
+		var card:=_panel(Color(String(stock[0])),Color("#c8b99a"),7)
+		var edge:=card.get_theme_stylebox("panel") as StyleBoxFlat
+		edge.border_color=Color(String(stock[1]))
+		edge.border_width_bottom=2
+		edge.shadow_size=0
 		card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		card.custom_minimum_size.x=96
 		row.add_child(card)
 		var stack:=_vbox(0)
 		card.add_child(stack)
-		var tag:=_label("",15,MUTED)
+		var tag:=_label("",15,Color(String(stock[1])))
 		_register(tag,resource.capitalize())
 		stack.add_child(tag)
 		var n:=_label("0",24,INK,true)
 		stack.add_child(n)
+		n.draw.connect(_resource_stamp.bind(n,resource))
 		_resource_values[resource]=n
 	var date:=_panel(Color("#dce5cb"),Color("#9aab86"),8)
 	date.custom_minimum_size.x=164
@@ -486,6 +571,7 @@ func _build_construction(v:VBoxContainer) -> void:
 	row.add_child(locate)
 	_build_action=_button("Build","Construir",0,42)
 	_build_action.name="BuildSelectedPlot"
+	_build_action.theme_type_variation=&"LedgerAction"
 	_build_action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	_build_action.pressed.connect(_construct)
 	row.add_child(_build_action)
@@ -510,6 +596,7 @@ func _build_construction(v:VBoxContainer) -> void:
 	v.add_child(_upgrade_cost)
 	_upgrade_action=_button("Upgrade","Mejorar",0,43)
 	_upgrade_action.name="UpgradeSelectedBuilding"
+	_upgrade_action.theme_type_variation=&"LedgerAction"
 	_upgrade_action.pressed.connect(_buy_upgrade)
 	v.add_child(_upgrade_action)
 	var chain:=_label("",14,MUTED)
@@ -738,6 +825,7 @@ func _goal_widget(id:String)->Dictionary:
 	var action:=Button.new()
 	action.custom_minimum_size.y=38
 	action.name="Claim_"+id
+	action.theme_type_variation=&"LedgerAction"
 	action.pressed.connect(_claim_goal.bind(id))
 	stack.add_child(action)
 	var row:={"card":card,"title":title,"detail":detail,"progress":progress,"reward":reward,"action":action}
@@ -995,6 +1083,7 @@ func _build_new_overlay() -> void:
 	var confirm:=_button("Found village","Fundar aldea",0,48)
 	confirm.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	confirm.name="ConfirmNewSeed"
+	confirm.theme_type_variation=&"LedgerAction"
 	confirm.pressed.connect(_confirm_new)
 	row.add_child(confirm)
 	_new_overlay.hide()
@@ -1086,6 +1175,7 @@ func _build_settings()->void:
 	)
 	stack.add_child(_motion_toggle)
 	var close:=_button("Done","Listo",0,44)
+	close.theme_type_variation=&"LedgerAction"
 	close.pressed.connect(_close_settings)
 	stack.add_child(close)
 	_settings_overlay.hide()
