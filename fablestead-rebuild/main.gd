@@ -5,23 +5,24 @@ extends Control
 const WorldSim = preload("res://sim/world_sim.gd")
 const WorldView = preload("res://ui/world_view.gd")
 const Feedback = preload("res://audio/village_feedback.gd")
-const NIGHT := Color("#18283b")
-const SURFACE := Color("#2a4056")
-const RAISED := Color("#3c5870")
-const CREAM := Color("#fff2d5")
-const SILVER := Color("#c5d7e2")
-const BRASS := Color("#f3cf8c")
-const VERDANT := Color("#23674f")
-const EMBER := Color("#89562e")
-const WARNING := Color("#ffbea0")
-const LINE := Color("#102032")
+const Ambient = preload("res://audio/ambience.gd")
+const NIGHT := Color("#17251e")
+const SURFACE := Color("#28392e")
+const RAISED := Color("#35483b")
+const CREAM := Color("#f8ecd5")
+const SILVER := Color("#c4d3c3")
+const BRASS := Color("#e4c98e")
+const VERDANT := Color("#385d43")
+const EMBER := Color("#68523a")
+const WARNING := Color("#ffbe9e")
+const LINE := Color("#0f1b14")
 const SAVE_FILE := "user://settlement_rebuild_v1.json"
 const AUTOSAVE_FILE := "user://settlement_autosave_v1.json"
 const AUTO_INTERVAL := 12
 const MAX_SAVE_BYTES := 2*1024*1024
 const GOODS := ["food","wood","stone","grain","coins"]
 const GOOD_NAMES := {"food":["Food","Comida"],"wood":["Wood","Madera"],"stone":["Stone","Piedra"],"grain":["Grain","Grano"],"coins":["Coins","Monedas"]}
-const STOCK_TINT := {"food":"#563b40","wood":"#4b4035","stone":"#40515e","grain":"#56482d","coins":"#5b492b"}
+const STOCK_TINT := {"food":"#2e302a","wood":"#2d352b","stone":"#2e3832","grain":"#303429","coins":"#33362b"}
 const STOCK_LIGHT := {"food":"#ffc7b1","wood":"#eec69c","stone":"#c4e2ef","grain":"#ffe1a4","coins":"#ffdf8a"}
 const NO_CELL := Vector2i(-1,-1)
 const ES_DATA := {
@@ -34,7 +35,12 @@ const ES_DATA := {
 var sim
 var world
 var feedback
+var ambient
+var _ambient_enabled:=true
+var _ambient_toggle:Button
 var _muted:=false
+var _reduced_motion:=false
+var _motion_toggle:Button
 var _finished_before:Dictionary={}
 var _alerted_day:=-1
 var _sound_toggle:Button
@@ -57,6 +63,9 @@ var _selected_building := -1
 var _drawer_mode := ""
 var _font:Font
 var _bold:Font
+var _serif:Font
+var _clock_status:Label
+var _building_icons:Dictionary={}
 var _icons:Dictionary={}
 var _translation_records:Array=[]
 var _stocks:Dictionary={}
@@ -87,6 +96,8 @@ var _build_description:Label
 var _build_quote:Label
 var _build_site:Label
 var _place_action:Button
+var _build_footer:VBoxContainer
+var _footer_quote:Label
 var _inspect_name:Label
 var _inspect_info:Label
 var _inspect_progress:ProgressBar
@@ -107,7 +118,9 @@ func _ready()->void:
 	bold.base_font=_font
 	bold.variation_embolden=.65
 	_bold=bold
+	_serif=load("res://assets/fonts/Lora-Bold.ttf") as Font if ResourceLoader.exists("res://assets/fonts/Lora-Bold.ttf") else _bold
 	_make_icons()
+	_make_building_icons()
 	theme=_create_theme()
 	mouse_filter=Control.MOUSE_FILTER_IGNORE
 	sim=WorldSim.new()
@@ -129,12 +142,18 @@ func _ready()->void:
 	var preferences:=ConfigFile.new()
 	if preferences.load("user://rebuild_audio.cfg")==OK:
 		_muted=bool(preferences.get_value("feedback","muted",false))
+		_reduced_motion=bool(preferences.get_value("feedback","reduced_motion",false))
+		_ambient_enabled=bool(preferences.get_value("feedback","ambient_enabled",true))
 		var saved_language:=String(preferences.get_value("feedback","language","en"))
 		if saved_language in ["en","es"]:lang=saved_language
 	feedback.set_muted(_muted)
+	ambient=Ambient.new()
+	ambient.enabled=_ambient_enabled
+	add_child(ambient)
 	_record_finishes(false)
 	_build_scene()
 	world.set_world(sim)
+	world.reduced_motion=_reduced_motion
 	set_speed(0)
 	_refresh_catalog()
 	_layout()
@@ -170,7 +189,7 @@ func _font_label(text:String="",size_px:int=16,color:Color=CREAM,strong:bool=fal
 	label.mouse_filter=Control.MOUSE_FILTER_IGNORE
 	label.add_theme_font_size_override("font_size",size_px)
 	label.add_theme_color_override("font_color",color)
-	if strong:label.add_theme_font_override("font",_bold)
+	if strong:label.add_theme_font_override("font",_serif if size_px>=19 else _bold)
 	return label
 
 func _wrapped(parent:Node,text:String="",size_px:int=16,color:Color=SILVER,strong:bool=false)->Label:
@@ -197,7 +216,7 @@ func _row(gap:int=6)->HBoxContainer:
 	box.add_theme_constant_override("separation",gap)
 	return box
 
-func _box(fill:Color,border:Color,pad:int=8,radius:int=12,lower:int=3)->StyleBoxFlat:
+func _box(fill:Color,border:Color,pad:int=8,radius:int=5,lower:int=1)->StyleBoxFlat:
 	var style:=StyleBoxFlat.new()
 	style.bg_color=fill
 	style.border_color=border
@@ -208,10 +227,10 @@ func _box(fill:Color,border:Color,pad:int=8,radius:int=12,lower:int=3)->StyleBox
 	return style
 
 func _raised(fill:Color,border:Color)->StyleBoxFlat:
-	var style:=_box(fill,border,8,11,4)
-	style.shadow_size=2
-	style.shadow_offset=Vector2(0,2)
-	style.shadow_color=Color(.025,.05,.10,.45)
+	var style:=_box(fill,border,7,4,1)
+	style.shadow_size=1
+	style.shadow_offset=Vector2(0,1)
+	style.shadow_color=Color(.025,.045,.03,.28)
 	return style
 
 func _create_theme()->Theme:
@@ -221,50 +240,56 @@ func _create_theme()->Theme:
 	t.set_font("font","Button",_bold)
 	for typ:String in ["Button","OptionButton","LineEdit","Label","ProgressBar"]:
 		for key:String in ["font_color","font_hover_color","font_pressed_color","font_focus_color","font_hover_pressed_color"]:t.set_color(key,typ,CREAM)
-		t.set_color("font_disabled_color",typ,Color("#aabac8"))
+		t.set_color("font_disabled_color",typ,Color("#a8b1a5"))
 	for typ:String in ["Button","OptionButton"]:
 		t.set_stylebox("normal",typ,_raised(RAISED,LINE))
-		t.set_stylebox("hover",typ,_raised(Color("#516c82"),BRASS))
-		t.set_stylebox("pressed",typ,_raised(EMBER,Color("#47311d")))
-		t.set_stylebox("hover_pressed",typ,_raised(Color("#94653a"),Color("#47311d")))
-		t.set_stylebox("disabled",typ,_raised(Color("#303e4d"),LINE))
-		var focus:=_box(Color.TRANSPARENT,BRASS,1,10,2)
+		t.set_stylebox("hover",typ,_raised(Color("#455c45"),BRASS))
+		t.set_stylebox("pressed",typ,_raised(EMBER,Color("#352b1b")))
+		t.set_stylebox("hover_pressed",typ,_raised(Color("#796044"),Color("#352b1b")))
+		t.set_stylebox("disabled",typ,_raised(Color("#29352d"),LINE))
+		var focus:=_box(Color.TRANSPARENT,BRASS,1,5,2)
 		focus.set_border_width_all(2)
 		t.set_stylebox("focus",typ,focus)
 		t.set_constant("h_separation",typ,7)
 	t.set_type_variation("Action",&"Button")
-	t.set_stylebox("normal","Action",_raised(VERDANT,Color("#153d30")))
-	t.set_stylebox("hover","Action",_raised(Color("#2c765c"),BRASS))
-	t.set_stylebox("pressed","Action",_raised(Color("#194b3c"),Color("#153d30")))
-	t.set_stylebox("hover_pressed","Action",_raised(Color("#215b49"),Color("#153d30")))
+	t.set_stylebox("normal","Action",_raised(VERDANT,Color("#263d2b")))
+	t.set_stylebox("hover","Action",_raised(Color("#537451"),BRASS))
+	t.set_stylebox("pressed","Action",_raised(Color("#314b32"),Color("#263d2b")))
+	t.set_stylebox("hover_pressed","Action",_raised(Color("#3e6040"),Color("#263d2b")))
+	t.set_type_variation("CatalogCard",&"Button")
+	t.set_stylebox("normal","CatalogCard",_box(Color("#304135"),Color("#52624d"),6,5,1))
+	t.set_stylebox("hover","CatalogCard",_box(Color("#3e523f"),BRASS,6,5,1))
+	t.set_stylebox("pressed","CatalogCard",_box(Color("#584b35"),BRASS,6,5,2))
+	t.set_stylebox("hover_pressed","CatalogCard",_box(Color("#65533c"),BRASS,6,5,2))
 	t.set_stylebox("panel","PanelContainer",_box(SURFACE,LINE,10))
-	t.set_stylebox("background","ProgressBar",_box(NIGHT,Color("#577185"),0,4,1))
-	t.set_stylebox("fill","ProgressBar",_box(Color("#75c8a3"),Color("#3e8a70"),0,4,1))
+	t.set_stylebox("separator","HSeparator",_box(Color("#756644"),Color("#756644"),0,0,0))
+	t.set_stylebox("background","ProgressBar",_box(NIGHT,Color("#52644e"),0,4,1))
+	t.set_stylebox("fill","ProgressBar",_box(Color("#acc28b"),Color("#6c8b57"),0,4,1))
 	t.set_stylebox("panel","PopupMenu",_box(SURFACE,BRASS,7,9,2))
-	t.set_stylebox("hover","PopupMenu",_box(RAISED,Color("#9db8ca"),4,5,1))
+	t.set_stylebox("hover","PopupMenu",_box(RAISED,Color("#a5b3a1"),4,5,1))
 	t.set_color("font_color","PopupMenu",CREAM)
 	t.set_color("font_hover_color","PopupMenu",CREAM)
 	t.set_font_size("font_size","PopupMenu",20)
 	t.set_constant("v_separation","PopupMenu",12)
-	t.set_stylebox("normal","LineEdit",_box(NIGHT,Color("#8a9eaf"),8,8,1))
+	t.set_stylebox("normal","LineEdit",_box(NIGHT,Color("#899f80"),8,8,1))
 	t.set_stylebox("focus","LineEdit",_box(Color.TRANSPARENT,BRASS,1,8,2))
 	t.set_color("caret_color","LineEdit",BRASS)
 	t.set_color("font_placeholder_color","LineEdit",SILVER)
 	for typ:String in ["VScrollBar","HScrollBar"]:
 		t.set_stylebox("scroll",typ,_box(NIGHT,LINE,4,4,1))
-		t.set_stylebox("grabber",typ,_box(Color("#7897a9"),LINE,4,4,1))
+		t.set_stylebox("grabber",typ,_box(Color("#879a78"),LINE,4,4,1))
 		t.set_stylebox("grabber_highlight",typ,_box(BRASS,LINE,4,4,1))
 		t.set_stylebox("grabber_pressed",typ,_box(BRASS,LINE,4,4,1))
 	return t
 
 func _panel(fill:Color=NIGHT,border:Color=Color("#a98955"),margin:int=9)->PanelContainer:
 	var panel:=PanelContainer.new()
-	var frame:=_box(fill,border,margin,13,3)
-	frame.set_border_width_all(2)
-	frame.border_width_bottom=3
-	frame.shadow_color=Color(.025,.05,.10,.5)
-	frame.shadow_size=3
-	frame.shadow_offset=Vector2(0,3)
+	var frame:=_box(fill,border,margin,6,1)
+	frame.set_border_width_all(1)
+	frame.border_width_bottom=2
+	frame.shadow_color=Color(.025,.045,.03,.4)
+	frame.shadow_size=4
+	frame.shadow_offset=Vector2(0,2)
 	panel.add_theme_stylebox_override("panel",frame)
 	panel.mouse_filter=Control.MOUSE_FILTER_STOP
 	return panel
@@ -291,6 +316,34 @@ func _make_icons()->void:
 	}
 	for key:String in data:_icons[key]=_icon(String(data[key]),24)
 
+func _make_building_icons()->void:
+	# Use real native model thumbnails where an authored building exists. Other
+	# resource activities receive distinct original symbolic illustrations.
+	for kind:String in ["house","farm","bakery","guard_post","lumber","quarry","market","storehouse"]:
+		var path:="res://assets/lookdev/"+kind+".png"
+		if ResourceLoader.exists(path):_building_icons[kind]=load(path)
+	var fallback:={"lumber":_icons.wood,"quarry":_icons.stone,
+		"storehouse":_icon("<path d='M3 7 12 3l9 4v14H3Z' fill='#a58a58' stroke='#342c1c'/><path d='M6 10h12v11H6z' fill='#5b4830'/><path d='M6 15h12M12 10v11' stroke='#dbc08b' stroke-width='1.4'/>",48),
+		"market":_icon("<path d='M2 10 5 3h14l3 7Z' fill='#d0ac73' stroke='#4f4030'/><path d='M4 10v13m16-13v13M4 18h16' stroke='#a89269' stroke-width='2'/><path d='M7 3v7m5-7v7m5-7v7' stroke='#8a6750' stroke-width='1.6'/>",48)}
+	for kind in fallback:
+		if not _building_icons.has(kind):_building_icons[kind]=fallback[kind]
+
+func _rule(parent:Node)->void:
+	var line:=HSeparator.new()
+	line.add_theme_constant_override("separation",3)
+	parent.add_child(line)
+
+func _catalog_caption(item:Dictionary)->String:
+	var kind:=String(item.type)
+	var short_names:={"guard_post":"Guardia","lumber":"Madera","storehouse":"Almacén"}
+	var title:=String(short_names.get(kind,translated(kind))) if lang=="es" else String(item.title)
+	var costs:=PackedStringArray()
+	for k:String in GOODS:
+		if int(item.cost.get(k,0))>0:
+			var unit:=String({"wood":tr_text("W","M"),"stone":tr_text("S","P"),"food":tr_text("F","C"),"grain":"G","coins":"¢"}[k])
+			costs.append("%d%s"%[int(item.cost[k]),unit])
+	return title+"\n"+" · ".join(costs)
+
 func _build_scene()->void:
 	world=WorldView.new()
 	world.name="World"
@@ -303,7 +356,7 @@ func _build_scene()->void:
 	_build_goal()
 	_build_dock()
 	_build_camera()
-	_notification_card=_panel(NIGHT,Color("#6c91a5"),6)
+	_notification_card=_panel(NIGHT,Color("#78866f"),6)
 	_notification_card.name="ActionMessage"
 	add_child(_notification_card)
 	_message=_font_label("",15,SILVER)
@@ -314,7 +367,7 @@ func _build_scene()->void:
 	_build_settings()
 
 func _build_header()->void:
-	_header=_panel(NIGHT,Color("#ab8953"),4)
+	_header=_panel(NIGHT,Color("#8a7651"),4)
 	_header.name="Treasury"
 	add_child(_header)
 	var row:=_row(7)
@@ -347,16 +400,18 @@ func _build_header()->void:
 		var names:Array=GOOD_NAMES[key]
 		text_for(tag,String(names[0]),String(names[1]))
 		stack.add_child(tag)
-		var value:=_font_label("0",22,CREAM,true)
+		var value:=_font_label("0",20,CREAM,true)
 		stack.add_child(value)
 		_stocks[key]=value
-	var time:=_panel(Color("#28534b"),Color("#9bc6a5"),4)
+	var time:=_panel(Color("#354737"),Color("#889b72"),4)
 	time.custom_minimum_size.x=108
 	row.add_child(time)
-	var timing:=_column(4)
+	var timing:=_column(1)
 	time.add_child(timing)
 	_date=_font_label("",17,CREAM,true)
 	timing.add_child(_date)
+	_clock_status=_font_label("",12,SILVER)
+	timing.add_child(_clock_status)
 	_day_bar=ProgressBar.new()
 	_day_bar.show_percentage=false
 	_day_bar.custom_minimum_size.y=6
@@ -374,14 +429,14 @@ func _build_header()->void:
 		_speed_buttons[rate]=b
 
 func _build_goal()->void:
-	_goal_card=_panel(NIGHT,Color("#b99459"),8)
+	_goal_card=_panel(NIGHT,Color("#9b8558"),8)
 	_goal_card.name="CurrentGoal"
 	add_child(_goal_card)
 	var col:=_column(3)
 	_goal_card.add_child(col)
 	var upper:=_row(4)
 	col.add_child(upper)
-	_goal_title=_font_label("",18,BRASS,true)
+	_goal_title=_font_label("",19,BRASS,true)
 	_goal_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	_goal_title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	upper.add_child(_goal_title)
@@ -393,8 +448,8 @@ func _build_goal()->void:
 	_goal_progress.show_percentage=false
 	_goal_progress.custom_minimum_size.y=7
 	col.add_child(_goal_progress)
-	_goal_detail=_font_label("",14,SILVER)
-	_goal_detail.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	_goal_detail=_font_label("",15,SILVER)
+	_goal_detail.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	col.add_child(_goal_detail)
 	var threat_row:=_row(5)
 	col.add_child(threat_row)
@@ -408,7 +463,7 @@ func _build_goal()->void:
 	threat_row.add_child(_watch_action)
 
 func _build_dock()->void:
-	_dock=_panel(NIGHT,Color("#b99459"),5)
+	_dock=_panel(NIGHT,Color("#9b8558"),5)
 	_dock.name="VillageDock"
 	add_child(_dock)
 	var row:=_row(6)
@@ -426,7 +481,7 @@ func _build_dock()->void:
 		_nav_buttons[key]=b
 
 func _build_camera()->void:
-	_camera_card=_panel(NIGHT,Color("#7196a8"),4)
+	_camera_card=_panel(NIGHT,Color("#78866f"),4)
 	_camera_card.name="WorldCamera"
 	add_child(_camera_card)
 	var row:=_row(4)
@@ -447,7 +502,7 @@ func _build_camera()->void:
 	row.add_child(center)
 
 func _build_drawer()->void:
-	_drawer=_panel(SURFACE,Color("#b99459"),10)
+	_drawer=_panel(SURFACE,Color("#9b8558"),10)
 	_drawer.name="ContextDrawer"
 	add_child(_drawer)
 	var outer:=_column(8)
@@ -461,6 +516,7 @@ func _build_drawer()->void:
 	close.name="CloseDrawer"
 	close.pressed.connect(_close_drawer)
 	heading.add_child(close)
+	_rule(outer)
 	_scroll=ScrollContainer.new()
 	_scroll.name="ContextScroll"
 	_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -474,7 +530,7 @@ func _build_drawer()->void:
 	pages.add_child(build)
 	_pages.build=build
 	var hint:=_wrapped(build)
-	text_for(hint,"Choose a structure, tap an open cell and confirm only after reviewing the price.","Elige una estructura, toca una casilla libre y confirma tras revisar el precio.")
+	text_for(hint,"Select a plan, tap an open tile, then confirm the cost.","Elige un plano, toca una casilla libre y confirma el coste.")
 	var grid:=GridContainer.new()
 	grid.name="BuildingCatalog"
 	grid.columns=2
@@ -483,21 +539,35 @@ func _build_drawer()->void:
 	build.add_child(grid)
 	for item:Dictionary in sim.catalog():
 		var type:=String(item.type)
-		var b:=_button(String(item.title),translated(type),Vector2(136,48))
+		var b:=_button(String(item.title),translated(type),Vector2(136,66))
 		b.name="Catalog_"+type
+		b.theme_type_variation=&"CatalogCard"
+		b.icon=_building_icons.get(type)
+		b.expand_icon=true
+		b.icon_alignment=HORIZONTAL_ALIGNMENT_LEFT
+		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
+		b.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+		b.add_theme_constant_override("icon_max_width",45)
+		b.add_theme_font_size_override("font_size",15)
 		b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 		b.toggle_mode=true
 		b.pressed.connect(_select_type.bind(type))
 		grid.add_child(b)
 		_catalog_buttons[type]=b
+	_rule(build)
 	_build_name=_wrapped(build,"",22,BRASS,true)
 	_build_description=_wrapped(build,"",16,SILVER)
 	_build_quote=_wrapped(build,"",17,CREAM,true)
 	_build_site=_wrapped(build,"",15,SILVER)
+	_build_footer=_column(4)
+	outer.add_child(_build_footer)
+	_rule(_build_footer)
+	_footer_quote=_wrapped(_build_footer,"",15,BRASS,true)
 	_place_action=_button("Place building","Construir",Vector2(0,48),true)
 	_place_action.name="ConfirmPlacement"
 	_place_action.pressed.connect(_place_selected)
-	build.add_child(_place_action)
+	_build_footer.add_child(_place_action)
+	_build_footer.hide()
 	var inspect:=_column(8)
 	pages.add_child(inspect)
 	_pages.inspect=inspect
@@ -519,6 +589,18 @@ func _build_drawer()->void:
 	var people:=_column(7)
 	pages.add_child(people)
 	_pages.people=people
+	var population_banner:=_row(7)
+	people.add_child(population_banner)
+	var population_icon:=TextureRect.new()
+	population_icon.texture=_icons.people
+	population_icon.custom_minimum_size=Vector2(32,32)
+	population_icon.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+	population_icon.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	population_banner.add_child(population_icon)
+	var population_title:=_font_label("",20,BRASS,true)
+	text_for(population_title,"Village households","Hogares de aldea")
+	population_banner.add_child(population_title)
+	_rule(people)
 	_people_text=_wrapped(people,"",17,CREAM)
 	var overview:=_column(7)
 	pages.add_child(overview)
@@ -528,6 +610,7 @@ func _build_drawer()->void:
 	_relief_action.name="EmergencySupplies"
 	_relief_action.pressed.connect(_request_relief)
 	overview.add_child(_relief_action)
+	_rule(overview)
 	var section:=_font_label("",20,BRASS,true)
 	text_for(section,"Recent events","Eventos recientes")
 	overview.add_child(section)
@@ -542,7 +625,7 @@ func _build_settings()->void:
 	_settings.mouse_filter=Control.MOUSE_FILTER_STOP
 	add_child(_settings)
 	var veil:=ColorRect.new()
-	veil.color=Color(.02,.07,.13,.78)
+	veil.color=Color(.025,.045,.025,.80)
 	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_settings.add_child(veil)
 	var center:=CenterContainer.new()
@@ -556,6 +639,7 @@ func _build_settings()->void:
 	var title:=_font_label("",24,BRASS,true)
 	text_for(title,"Settlement options","Opciones de aldea")
 	col.add_child(title)
+	_rule(col)
 	var label:=_wrapped(col)
 	text_for(label,"This new game has its own local save. It does not replace your previous Fablestead saves.","Este juego tiene un guardado propio. No sustituye partidas anteriores de Fablestead.")
 	var saves:=_row(6)
@@ -577,8 +661,21 @@ func _build_settings()->void:
 	_sound_toggle=_button("Sound: On","Sonido: Sí",Vector2(0,46))
 	_sound_toggle.name="SoundToggle"
 	_sound_toggle.pressed.connect(_toggle_sound)
-	col.add_child(_sound_toggle)
+	var audio_row:=_row(6)
+	col.add_child(audio_row)
+	_sound_toggle.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	audio_row.add_child(_sound_toggle)
+	_ambient_toggle=_button("Ambience: On","Ambiente: Sí",Vector2(0,46))
+	_ambient_toggle.name="AmbienceToggle"
+	_ambient_toggle.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	_ambient_toggle.pressed.connect(_toggle_ambient)
+	audio_row.add_child(_ambient_toggle)
+	_motion_toggle=_button("Motion: Full","Movimiento: Completo",Vector2(0,42))
+	_motion_toggle.name="MotionToggle"
+	_motion_toggle.pressed.connect(_toggle_motion)
+	col.add_child(_motion_toggle)
 	_refresh_sound_label()
+	_rule(col)
 	var new_label:=_wrapped(col)
 	text_for(new_label,"New seed replaces the active autosave, not the manual save.","La nueva semilla sustituye el autoguardado, no el guardado manual.")
 	var mode_label:=_wrapped(col)
@@ -652,13 +749,13 @@ func _layout()->void:
 	var available:=right-safe.x
 	_at(_header,Rect2(safe.x,safe.y,available,65))
 	var top:=_header.position.y+_header.size.y+8
-	_at(_goal_card,Rect2(safe.x,top,minf(355,available*.34),127))
+	_at(_goal_card,Rect2(safe.x,top,minf(370,available*.34),147))
 	var dock_width:=minf(575,available*.50)
 	_at(_dock,Rect2((safe.x+right-dock_width)*.5,bottom-61,dock_width,61))
 	_at(_camera_card,Rect2(safe.x,bottom-61,242,54))
 	var msg_width:=minf(556,available*.46)
 	_at(_notification_card,Rect2(safe.x,bottom-105,msg_width,35))
-	var drawer_width:=minf(365,available*.34)
+	var drawer_width:=minf(380,available*.34)
 	_at(_drawer,Rect2(right-drawer_width,top,drawer_width,maxf(230,bottom-top-75)))
 	var visible_right:=_drawer.position.x-8 if _drawer.visible else right
 	var clear:=Rect2(safe.x,top,maxf(100,visible_right-safe.x),maxf(100,bottom-top-116))
@@ -681,7 +778,7 @@ func _refresh_catalog()->void:
 	for item:Dictionary in catalog:
 		var key:=String(item.type)
 		if _catalog_buttons.has(key):
-			_catalog_buttons[key].text=translated(key) if lang=="es" else String(item.title)
+			_catalog_buttons[key].text=_catalog_caption(item)
 			_catalog_buttons[key].tooltip_text=_price(item.cost)
 			_catalog_buttons[key].set_pressed_no_signal(key==_selected_type)
 
@@ -726,6 +823,7 @@ func _open_drawer(mode:String)->void:
 	_drawer_mode=mode
 	_drawer.show()
 	for page in _pages:_pages[page].visible=(page==mode)
+	_build_footer.visible=mode=="build"
 	for key in _nav_buttons:
 		if key!="gear":_nav_buttons[key].set_pressed_no_signal((key==mode) or (key=="build" and mode=="inspect"))
 	_drawer_title.text=String({"build":tr_text("Build village","Construir aldea"),"inspect":tr_text("Building","Estructura"),"people":tr_text("Citizens","Habitantes"),"overview":tr_text("Village ledger","Registro de aldea")}[mode])
@@ -737,6 +835,7 @@ func _open_drawer(mode:String)->void:
 
 func _close_drawer()->void:
 	_drawer.hide()
+	_build_footer.hide()
 	_drawer_mode=""
 	for key in _nav_buttons:
 		if key!="gear":_nav_buttons[key].set_pressed_no_signal(false)
@@ -747,6 +846,7 @@ func _close_drawer()->void:
 func _refresh_placement()->void:
 	var item:=_find_type(_selected_type)
 	if item.is_empty():
+		_footer_quote.text=tr_text("Choose a plan","Elige un plano")
 		_place_action.disabled=true
 		return
 	_build_name.text=translated(_selected_type) if lang=="es" else String(item.title)
@@ -761,6 +861,7 @@ func _refresh_placement()->void:
 		_build_site.text+=tr_text("Ready to place","Listo para construir") if valid else reason+(" (EN)" if lang=="es" else "")
 	_build_site.add_theme_color_override("font_color",WARNING if _selected_cell!=NO_CELL and not valid else SILVER)
 	_place_action.disabled=not valid
+	_footer_quote.text=tr_text("Cost: ","Coste: ")+_price(item.cost)+" · "+(tr_text("Ready","Listo") if valid else tr_text("Choose valid site","Elige lugar válido"))
 	if _drawer_mode=="build":
 		world.set_selected_cell(_selected_cell)
 		world.set_preview(_selected_type,_selected_cell,valid)
@@ -770,15 +871,35 @@ func _cue(name:StringName)->void:
 
 func _refresh_sound_label()->void:
 	if is_instance_valid(_sound_toggle):_sound_toggle.text=tr_text("Sound: Off","Sonido: No") if _muted else tr_text("Sound: On","Sonido: Sí")
+	if is_instance_valid(_ambient_toggle):_ambient_toggle.text=tr_text("Ambience: On","Ambiente: Sí") if _ambient_enabled else tr_text("Ambience: Off","Ambiente: No")
+	if is_instance_valid(_motion_toggle):_motion_toggle.text=tr_text("Motion: Reduced","Movimiento: Reducido") if _reduced_motion else tr_text("Motion: Full","Movimiento: Completo")
+
+func _toggle_ambient()->void:
+	_ambient_enabled=not _ambient_enabled
+	ambient.set_enabled(_ambient_enabled)
+	_refresh_sound_label()
+	_save_preferences()
+
+func _toggle_motion()->void:
+	_reduced_motion=not _reduced_motion
+	world.reduced_motion=_reduced_motion
+	_refresh_sound_label()
+	_save_preferences()
+	world.queue_redraw()
+
+func _save_preferences()->void:
+	var prefs:=ConfigFile.new()
+	prefs.set_value("feedback","muted",_muted)
+	prefs.set_value("feedback","language",lang)
+	prefs.set_value("feedback","reduced_motion",_reduced_motion)
+	prefs.set_value("feedback","ambient_enabled",_ambient_enabled)
+	prefs.save("user://rebuild_audio.cfg")
 
 func _toggle_sound()->void:
 	_muted=not _muted
 	feedback.set_muted(_muted)
 	_refresh_sound_label()
-	var preferences:=ConfigFile.new()
-	preferences.set_value("feedback","muted",_muted)
-	preferences.set_value("feedback","language",lang)
-	preferences.save("user://rebuild_audio.cfg")
+	_save_preferences()
 	if not _muted:_cue(&"click")
 
 func _record_finishes(play_cue:bool)->void:
@@ -788,7 +909,9 @@ func _record_finishes(play_cue:bool)->void:
 		var id:=int(b.id)
 		var done:=bool(b.complete) and not bool(b.get("upgrading",false))
 		current[id]=done
-		if done and _finished_before.has(id) and not bool(_finished_before[id]):changed=true
+		if done and _finished_before.has(id) and not bool(_finished_before[id]):
+			changed=true
+			if play_cue and is_instance_valid(world):world.announce_completion(b)
 	_finished_before=current
 	if play_cue and changed:
 		_cue(&"complete")
@@ -960,9 +1083,12 @@ func _refresh_overview()->void:
 	_event_text.text=tr_text("No events yet.","Sin eventos.") if history.is_empty() else (("EN · " if lang=="es" else "")+"\n".join(history))
 
 func _refresh()->void:
-	for key:String in GOODS:_stocks[key].text=str(int(sim.resources.get(key,0)))
+	var limits:Dictionary=sim.storage_limits()
+	for key:String in GOODS:
+		_stocks[key].text="%d / %d"%[int(sim.resources.get(key,0)),int(limits.get(key,0))]
 	_date.text=tr_text("Day %d","Día %d")%int(sim.day)
 	_day_bar.value=float(sim.clock)
+	_clock_status.text=tr_text("PAUSED","EN PAUSA") if speed==0 else tr_text("RUNNING","EN MARCHA")
 	for rate in _speed_buttons:_speed_buttons[rate].set_pressed_no_signal(rate==speed)
 	var goal:Dictionary=sim.objective()
 	_goal_title.text=(tr_text("A thriving hamlet","Una aldea próspera") if goal.get("title")=="A thriving hamlet" else String(goal.get("title","")))+ " · %d/%d"%[mini(int(goal.get("current",0)),int(goal.get("target",1))),int(goal.get("target",1))]
@@ -973,7 +1099,7 @@ func _refresh()->void:
 	if sim.has_method("threat_status"):
 		var threat:Dictionary=sim.threat_status()
 		_threat_line.text=tr_text("Threat in %ds · Guard now %d/%d","Amenaza en %ds · Guardia %d/%d")%[maxi(0,int(threat.seconds)),int(threat.strength),int(threat.required)]
-		_threat_line.add_theme_color_override("font_color",Color("#a4e9bc") if bool(threat.ready) else WARNING)
+		_threat_line.add_theme_color_override("font_color",Color("#c4e2a2") if bool(threat.ready) else WARNING)
 	_goal_progress.max_value=maxf(1,float(goal.get("target",1)))
 	_goal_progress.value=clampf(float(goal.get("current",0)),0,_goal_progress.max_value)
 	_goal_action.text=tr_text("Village","Aldea") if bool(goal.get("complete",false)) else tr_text("Plan","Planear")
@@ -1007,7 +1133,10 @@ func set_speed(rate:int)->void:
 	var was_running:=speed>0
 	speed=rate
 	if was_running and rate==0 and _initialized:_autosave(true)
-	if is_instance_valid(world):world.simulation_running=rate>0
+	if is_instance_valid(world):
+		world.simulation_running=rate>0
+		world.simulation_rate=float(maxi(1,rate))
+	if is_instance_valid(_clock_status):_clock_status.text=tr_text("PAUSED","EN PAUSA") if rate==0 else tr_text("RUNNING","EN MARCHA")
 	for button_rate in _speed_buttons:_speed_buttons[button_rate].set_pressed_no_signal(rate==button_rate)
 
 func _process(delta:float)->void:
@@ -1018,7 +1147,7 @@ func _process(delta:float)->void:
 	if resolved_day!=_last_raid_day:
 		_last_raid_day=resolved_day
 		_say(tr_text("Threat repelled!","¡Amenaza repelida!") if sim.last_raid.protected else tr_text("Raid losses: ","Pérdidas: ")+_price(sim.last_raid.loss))
-		_cue(&"complete" if sim.last_raid.protected else &"alert")
+		_cue(&"raid_success" if sim.last_raid.protected else &"raid_loss")
 		_autosave(true)
 	if not reports.is_empty() or int(sim.elapsed)-_last_auto_elapsed>=AUTO_INTERVAL:_autosave()
 	if sim.defeated():
@@ -1053,10 +1182,7 @@ func _close_settings()->void:
 func set_language(value:String)->void:
 	if value not in ["en","es"]:return
 	lang=value
-	var prefs:=ConfigFile.new()
-	prefs.set_value("feedback","muted",_muted)
-	prefs.set_value("feedback","language",lang)
-	prefs.save("user://rebuild_audio.cfg")
+	_save_preferences()
 	for record:Array in _translation_records:
 		if is_instance_valid(record[0]):record[0].set("text",tr_text(String(record[1]),String(record[2])))
 	for i:int in _difficulty.item_count:
@@ -1161,7 +1287,10 @@ func _notification(what:int)->void:
 		set_speed(0)
 		_autosave(true)
 		if is_instance_valid(feedback):feedback.set_paused(true)
-	elif what==NOTIFICATION_APPLICATION_RESUMED and is_instance_valid(feedback):feedback.set_paused(false)
+		if is_instance_valid(ambient):ambient.set_paused(true)
+	elif what==NOTIFICATION_APPLICATION_RESUMED:
+		if is_instance_valid(feedback):feedback.set_paused(false)
+		if is_instance_valid(ambient):ambient.set_paused(false)
 
 	elif what==NOTIFICATION_WM_CLOSE_REQUEST and _initialized:_autosave(true)
 	elif what==NOTIFICATION_WM_GO_BACK_REQUEST and _initialized:

@@ -80,7 +80,10 @@ func run()->void:
 	ok(map.grid_size==Vector2i(22,16),"canonical grid dimensions")
 	var expect_models:=OS.get_environment("REBUILD_VIEW_NO_ART")!="1"
 	if expect_models:
-		ok(map._models.size() in [5,7],"five core or seven golden original native renders loaded")
+		for key in ["house","camp","farm","tree","villager","bakery","guard_post","lumber","quarry","market","storehouse","well"]:
+			ok(map._models.has(key),"premium native building "+key)
+		for key in ["tree_oak","tree_pine","tree_birch","terrain_rocks"]:
+			ok(map._scenic_models.has(key),"premium scenic asset "+key)
 	else:ok(map._models.is_empty(),"native geometry fallback without render images")
 	var before:Dictionary=game.sim.snapshot()
 	map.focus_cell(Vector2i(10,7),.82)
@@ -160,6 +163,10 @@ func run()->void:
 		ok(game.sim.snapshot()==grown,"building inspect doesn't modify save")
 		await shot("05-inspect")
 	print("REBUILD_WORLD_VIEW checks=",checks," failures=",failures)
+	game.ambient.set_enabled(false);game.feedback.stop()
+	for frame in range(12):
+		await process_frame
+		if DisplayServer.get_name()!="headless":OS.delay_msec(20)
 	game.queue_free()
 	await process_frame
 	quit(1 if failures else 0)

@@ -10,7 +10,7 @@ func ck(condition:bool,label:String)->void:
 		print("FAIL: ",label)
 func run()->void:
 	var m=JSON.parse_string(FileAccess.get_file_as_string("res://assets/lookdev/manifest.json"))
-	ck(m is Dictionary and m.get("records",{}).size()==7,"seven actual original golden sprites")
+	ck(m is Dictionary and m.get("records",{}).size()==16,"sixteen actual original pilot sprites")
 	if fails>0:quit(1);return
 	for key in m.records:
 		var row:Dictionary=m.records[key]

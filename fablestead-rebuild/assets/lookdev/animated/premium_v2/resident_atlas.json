@@ -1,0 +1,195 @@
+{
+  "schema": 2,
+  "source_repo": "Slavs109/Sprite-studio@7de9ce2078f1636b03102495f9079fac9a94ce7f",
+  "source_license": "CC0-1.0",
+  "rig_bones": 43,
+  "head_geometry_scale": 0.77,
+  "frame_width": 128,
+  "frame_height": 128,
+  "columns": 8,
+  "rows": 4,
+  "frame_count": 8,
+  "direction_rows": {
+    "SW": 0,
+    "SE": 1,
+    "NE": 2,
+    "NW": 3
+  },
+  "direction_map": {
+    "+y": 0,
+    "+x": 1,
+    "-y": 2,
+    "-x": 3
+  },
+  "pivot": [
+    64,
+    112
+  ],
+  "nominal_visible_height_px": 94,
+  "ortho_scale": 2.48,
+  "roles": {
+    "resident": {
+      "source_model": "assets/3d/exports-glb/peasant.glb",
+      "source_sha256": "f77c34ae4de2db002fb5ec67776bb1372dd0e9c56d231d11e3389537fe4ed64d",
+      "states": {
+        "idle": {
+          "texture": "resident_idle.png",
+          "fps": 3,
+          "frame_count": 8,
+          "loop": true,
+          "source_action": "idle_peasant_rig",
+          "sha256": "200e300d8a375223daefe777ce7d422db229d4dd678f175773cef46e97b1259a"
+        },
+        "walk": {
+          "texture": "resident_walk.png",
+          "fps": 12,
+          "frame_count": 8,
+          "loop": true,
+          "source_action": "walk_peasant_rig",
+          "sha256": "70947e50e360a1d111f3d7d307f5b07e8fc4caab4057ba6cb1293f2e0ad54e2b"
+        },
+        "work": {
+          "texture": "resident_work.png",
+          "fps": 8,
+          "frame_count": 8,
+          "loop": true,
+          "source_action": "work_peasant_rig",
+          "sha256": "0ce6b38d8d734c9db104a855ac0a260885a575d0df025615a8afae0d2c171821"
+        },
+        "guard": {
+          "texture": "resident_guard.png",
+          "fps": 8,
+          "frame_count": 8,
+          "loop": true,
+          "source_action": "ready_peasant_rig",
+          "sha256": "50851e2dddea7e59143066100990c7e8b63fca204bf7ee45892baa7382d8ab81"
+        }
+      }
+    },
+    "farmer": {
+      "source_model": "assets/3d/exports-glb/farmer.glb",
+      "source_sha256": "be34c3c48b89cb3c2ebb7d5523f503b324a45fb8fe92975701dd0e0edac87ebf",
+      "states": {
+        "idle": {
+          "texture": "farmer_idle.png",
+          "fps": 3,
+          "frame_count": 8,
+          "loop": true,
+          "source_action": "idle_farmer_rig",
+          "sha256": "66be826867cc7c9ac4cd41e8f9a6badc5033a0c9e1c9923a23d9e2d7480a7451"
+        },
+        "walk": {
+          "texture": "farmer_walk.png",
+          "fps": 12,
+          "frame_count": 8,
+          "loop": true,
+          "source_action": "walk_farmer_rig",
+          "sha256": "466fb78cde847620f5c1b6ff23625e17b39fe41c6cea0a6a70954e93ec0f68d1"
+        },
+        "work": {
+          "texture": "farmer_work.png",
+          "fps": 8,
+          "frame_count": 8,
+          "loop": true,
+          "source_action": "hoe_farmer_rig",
+          "sha256": "45184fa7ac34b8c28fd0d783b4a942f1805d640beb7916d85e5ef210448d1182"
+        }
+      }
+    },
+    "guard": {
+      "source_model": "assets/3d/exports-glb/guard.glb",
+      "source_sha256": "bd9b3743a121534870dd483d98f0074ac123673b8404791876b78b3db4b13489",
+      "states": {
+        "idle": {
+          "texture": "guard_idle.png",
+          "fps": 3,
+          "frame_count": 8,
+          "loop": true,
+          "source_action": "idle_guard_rig",
+          "sha256": "4d5ac8718305152ecebbbc851d8748a7824c4fabb77a03a0f2f52f6f3dd5e0e8"
+        },
+        "walk": {
+          "texture": "guard_walk.png",
+          "fps": 12,
+          "frame_count": 8,
+          "loop": true,
+          "source_action": "walk_guard_rig",
+          "sha256": "fc66fc133a5f546f3acda2a4f40fe1dc30196b444b3e4ea069bcee718e1d78b6"
+        },
+        "work": {
+          "texture": "guard_work.png",
+          "fps": 8,
+          "frame_count": 8,
+          "loop": true,
+          "source_action": "ready_guard_rig",
+          "sha256": "7cbcac6f20a15c0d08acd4ea0052a8f98579f60946b04c58ddbbf1b3b558289d"
+        }
+      }
+    },
+    "builder": {
+      "source_model": "assets/3d/exports-glb/builder.glb",
+      "source_sha256": "eef71a1913b5ec3948dcbd090cd0463a1d727f57f0262adaba0466b856317644",
+      "states": {
+        "idle": {
+          "texture": "builder_idle.png",
+          "fps": 3,
+          "frame_count": 8,
+          "loop": true,
+          "source_action": "idle_builder_rig",
+          "sha256": "816474d59930613ede85e26b7e18ada1de974a57672bb46f073e87d02428ef30"
+        },
+        "walk": {
+          "texture": "builder_walk.png",
+          "fps": 12,
+          "frame_count": 8,
+          "loop": true,
+          "source_action": "walk_builder_rig",
+          "sha256": "4673526184d9dd595626c6c689a0e2c6735f6c39f57db7bb7cb996e596bc05ae"
+        },
+        "work": {
+          "texture": "builder_work.png",
+          "fps": 8,
+          "frame_count": 8,
+          "loop": true,
+          "source_action": "hammer_builder_rig",
+          "sha256": "d5ff277a4cb82a0ef489213b339dee0ae36bed42eecb5b99249902cbcc97a807"
+        }
+      }
+    }
+  },
+  "states": {
+    "idle": {
+      "texture": "resident_idle.png",
+      "fps": 3,
+      "frame_count": 8,
+      "loop": true,
+      "source_action": "idle_peasant_rig",
+      "sha256": "200e300d8a375223daefe777ce7d422db229d4dd678f175773cef46e97b1259a"
+    },
+    "walk": {
+      "texture": "resident_walk.png",
+      "fps": 12,
+      "frame_count": 8,
+      "loop": true,
+      "source_action": "walk_peasant_rig",
+      "sha256": "70947e50e360a1d111f3d7d307f5b07e8fc4caab4057ba6cb1293f2e0ad54e2b"
+    },
+    "work": {
+      "texture": "resident_work.png",
+      "fps": 8,
+      "frame_count": 8,
+      "loop": true,
+      "source_action": "work_peasant_rig",
+      "sha256": "0ce6b38d8d734c9db104a855ac0a260885a575d0df025615a8afae0d2c171821"
+    },
+    "guard": {
+      "texture": "resident_guard.png",
+      "fps": 8,
+      "frame_count": 8,
+      "loop": true,
+      "source_action": "ready_peasant_rig",
+      "sha256": "50851e2dddea7e59143066100990c7e8b63fca204bf7ee45892baa7382d8ab81"
+    }
+  },
+  "note": "Actual baked 43-bone skin animation with role-specific meshes/gear. Original rig and motion unchanged; head geometry refined with neck seam preserving skin weights. Ground pivot fixed in camera projection; actual movement synchronization still runtime responsibility."
+}

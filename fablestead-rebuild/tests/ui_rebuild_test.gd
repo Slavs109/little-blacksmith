@@ -108,6 +108,7 @@ func run()->void:
 	await shot("01-new-world")
 	await click(game._goal_action)
 	ok(game._drawer_mode=="build" and game._selected_type=="farm" and game._place_action.disabled,"goal opens true recommended farmhouse plan")
+	ok(game._build_footer.visible and not game._scroll.is_ancestor_of(game._place_action) and game._drawer.get_global_rect().encloses(game._place_action.get_global_rect()),"sticky confirm stays visible outside catalog scroll")
 	ok(game.sim.snapshot()==initial,"goal review nonspending")
 	await select_cell(Vector2i(10,7))
 	ok(game._selected_cell==Vector2i(10,7) and not game.world.preview_valid and game._place_action.disabled,"occupied camp invalid preview")
@@ -171,7 +172,7 @@ func run()->void:
 	await shot("07-settings-spanish")
 	game._close_settings()
 	ok(not game._settings.visible and game.speed==0,"loaded world remains paused")
-	game.feedback.stop()
+	game.feedback.stop();game.ambient.set_enabled(false)
 	for frame:int in range(8):
 		await process_frame
 		if DisplayServer.get_name()!="headless":OS.delay_msec(15)

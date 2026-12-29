@@ -76,21 +76,21 @@ func run():
 	game.sim.tick(20)
 	ck(game._autosave(true),"second verified autosave")
 	var latest=game.sim.snapshot()
-	game.feedback.stop();game.queue_free();await process_frame
+	game.feedback.stop();game.ambient.set_enabled(false);game.queue_free();await process_frame
 	game=Main.instantiate();root.add_child(game);await process_frame;game.set_process(false)
 	ck(game.sim.snapshot()==latest,"launch automatically resumes latest exact state")
 	ck(game._read_world(game.SAVE_FILE).snapshot()==manual,"manual save not overwritten")
 	var f=FileAccess.open(game.AUTOSAVE_FILE,FileAccess.WRITE);f.store_string("{bad");f.close()
-	game.feedback.stop();game.queue_free();await process_frame
+	game.feedback.stop();game.ambient.set_enabled(false);game.queue_free();await process_frame
 	game=Main.instantiate();root.add_child(game);await process_frame;game.set_process(false)
 	ck(game.sim.snapshot()==first,"corrupt auto primary recovers exact backup")
 	ck(game._read_world(game.SAVE_FILE).snapshot()==manual,"manual save remains intact after recovery")
 	ck(game.load_world() and game.sim.snapshot()==manual,"manual explicit load remains exact")
 	game.set_language("es")
-	game.feedback.stop();game.queue_free();await process_frame
+	game.feedback.stop();game.ambient.set_enabled(false);game.queue_free();await process_frame
 	game=Main.instantiate();root.add_child(game);await process_frame;game.set_process(false)
 	ck(game.lang=="es","persist locale on relaunch")
 	ck(game.sim.snapshot()==manual,"manual load advances autosave")
-	game.feedback.stop();game.queue_free();await process_frame
+	game.feedback.stop();game.ambient.set_enabled(false);game.queue_free();await process_frame
 	print("RECOVERY_SAVE_TEST ",checks," checks / ",failures," failures")
 	quit(1 if failures else 0)

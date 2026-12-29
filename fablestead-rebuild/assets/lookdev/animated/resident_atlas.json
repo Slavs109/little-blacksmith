@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "source_model": "Slavs109/Sprite-studio@7de9ce2078f1636b03102495f9079fac9a94ce7f:assets/3d/exports-glb/peasant.glb",
+  "source_model_sha256": "f77c34ae4de2db002fb5ec67776bb1372dd0e9c56d231d11e3389537fe4ed64d",
+  "source_license": "CC0 studio source",
+  "rig_bones": 43,
+  "frame_width": 128,
+  "frame_height": 128,
+  "columns": 8,
+  "rows": 4,
+  "frame_count": 8,
+  "direction_rows": {
+    "SW": 0,
+    "SE": 1,
+    "NE": 2,
+    "NW": 3
+  },
+  "direction_map": {
+    "+y": 0,
+    "+x": 1,
+    "-y": 2,
+    "-x": 3
+  },
+  "pivot": [
+    64,
+    112
+  ],
+  "nominal_visible_height_px": 105,
+  "ortho_scale": 2.4,
+  "states": {
+    "idle": {
+      "texture": "resident_idle.png",
+      "fps": 3,
+      "frame_count": 8,
+      "loop": true,
+      "source_action": "idle_peasant_rig",
+      "sha256": "20b0b8a9246decb30774855b4d66e9d3d3a8eca26f08536d373af6f20feefd98"
+    },
+    "walk": {
+      "texture": "resident_walk.png",
+      "fps": 12,
+      "frame_count": 8,
+      "loop": true,
+      "source_action": "walk_peasant_rig",
+      "sha256": "f3a3d4536e5e7249435ee07c3f77acaaf9f747a1c393977969fdbc6e217ad5f0"
+    },
+    "work": {
+      "texture": "resident_work.png",
+      "fps": 8,
+      "frame_count": 8,
+      "loop": true,
+      "source_action": "work_peasant_rig",
+      "sha256": "0e93038eec6b3eccc0290c9cc08a312d8d1b05c32f1dabbd2f5ba527112fba50"
+    },
+    "guard": {
+      "texture": "resident_guard.png",
+      "fps": 8,
+      "frame_count": 8,
+      "loop": true,
+      "source_action": "ready_peasant_rig",
+      "sha256": "1693ab09bf5a3af81f1bec912dee975b687c591a06e37fb4dd6371301bdca96a"
+    }
+  },
+  "note": "In-place, geometry-derived baked frames; root projection fixed. Runtime translation speed and gait phase still require coordinated testing."
+}

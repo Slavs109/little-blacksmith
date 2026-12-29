@@ -1,0 +1,230 @@
+{
+  "frame_count": 416,
+  "states": {
+    "resident_idle": {
+      "unique_rgba_frames": 32,
+      "bounds_inclusive_min_exclusive_max": [
+        38,
+        28,
+        90,
+        121
+      ],
+      "world_bone_excursion": {
+        "root": 0.0,
+        "left": 0.002950263516609098,
+        "right": 0.0029502784285168333,
+        "hand_l": 0.04772931684682522,
+        "hand_r": 0.035779458354442004
+      },
+      "sha256": "200e300d8a375223daefe777ce7d422db229d4dd678f175773cef46e97b1259a"
+    },
+    "resident_walk": {
+      "unique_rgba_frames": 32,
+      "bounds_inclusive_min_exclusive_max": [
+        30,
+        28,
+        98,
+        122
+      ],
+      "world_bone_excursion": {
+        "root": 0.0,
+        "left": 0.13746732454868008,
+        "right": 0.18917095012016275,
+        "hand_l": 0.46249551647869147,
+        "hand_r": 0.3882545305723729
+      },
+      "sha256": "70947e50e360a1d111f3d7d307f5b07e8fc4caab4057ba6cb1293f2e0ad54e2b"
+    },
+    "resident_work": {
+      "unique_rgba_frames": 32,
+      "bounds_inclusive_min_exclusive_max": [
+        24,
+        27,
+        103,
+        122
+      ],
+      "world_bone_excursion": {
+        "root": 0.0,
+        "left": 0.013532681847354781,
+        "right": 0.004726488311555901,
+        "hand_l": 0.5969950084229123,
+        "hand_r": 0.6908508165384774
+      },
+      "sha256": "0ce6b38d8d734c9db104a855ac0a260885a575d0df025615a8afae0d2c171821"
+    },
+    "resident_guard": {
+      "unique_rgba_frames": 32,
+      "bounds_inclusive_min_exclusive_max": [
+        30,
+        29,
+        98,
+        122
+      ],
+      "world_bone_excursion": {
+        "root": 0.0,
+        "left": 2.3027054449220924e-05,
+        "right": 2.629693187482045e-05,
+        "hand_l": 0.04417278634314673,
+        "hand_r": 0.0731445429102054
+      },
+      "sha256": "50851e2dddea7e59143066100990c7e8b63fca204bf7ee45892baa7382d8ab81"
+    },
+    "farmer_idle": {
+      "unique_rgba_frames": 32,
+      "bounds_inclusive_min_exclusive_max": [
+        38,
+        25,
+        90,
+        121
+      ],
+      "world_bone_excursion": {
+        "root": 0.0,
+        "left": 0.002950263516609098,
+        "right": 0.0029502784285168333,
+        "hand_l": 0.04772931684682522,
+        "hand_r": 0.035779458354442004
+      },
+      "sha256": "66be826867cc7c9ac4cd41e8f9a6badc5033a0c9e1c9923a23d9e2d7480a7451"
+    },
+    "farmer_walk": {
+      "unique_rgba_frames": 32,
+      "bounds_inclusive_min_exclusive_max": [
+        30,
+        25,
+        98,
+        122
+      ],
+      "world_bone_excursion": {
+        "root": 0.0,
+        "left": 0.13746732454868008,
+        "right": 0.18917095012016275,
+        "hand_l": 0.46249551647869147,
+        "hand_r": 0.3882545305723729
+      },
+      "sha256": "466fb78cde847620f5c1b6ff23625e17b39fe41c6cea0a6a70954e93ec0f68d1"
+    },
+    "farmer_work": {
+      "unique_rgba_frames": 32,
+      "bounds_inclusive_min_exclusive_max": [
+        8,
+        15,
+        119,
+        122
+      ],
+      "world_bone_excursion": {
+        "root": 0.0,
+        "left": 0.013532681847354781,
+        "right": 0.004726488311555901,
+        "hand_l": 0.5969950084229123,
+        "hand_r": 0.6908508165384774
+      },
+      "sha256": "45184fa7ac34b8c28fd0d783b4a942f1805d640beb7916d85e5ef210448d1182"
+    },
+    "guard_idle": {
+      "unique_rgba_frames": 32,
+      "bounds_inclusive_min_exclusive_max": [
+        31,
+        15,
+        97,
+        121
+      ],
+      "world_bone_excursion": {
+        "root": 0.0,
+        "left": 0.002950263516609098,
+        "right": 0.0029502784285168333,
+        "hand_l": 0.04772931684682522,
+        "hand_r": 0.035779458354442004
+      },
+      "sha256": "4d5ac8718305152ecebbbc851d8748a7824c4fabb77a03a0f2f52f6f3dd5e0e8"
+    },
+    "guard_walk": {
+      "unique_rgba_frames": 32,
+      "bounds_inclusive_min_exclusive_max": [
+        22,
+        10,
+        106,
+        122
+      ],
+      "world_bone_excursion": {
+        "root": 0.0,
+        "left": 0.13746732454868008,
+        "right": 0.18917095012016275,
+        "hand_l": 0.46249551647869147,
+        "hand_r": 0.3882545305723729
+      },
+      "sha256": "fc66fc133a5f546f3acda2a4f40fe1dc30196b444b3e4ea069bcee718e1d78b6"
+    },
+    "guard_work": {
+      "unique_rgba_frames": 32,
+      "bounds_inclusive_min_exclusive_max": [
+        10,
+        5,
+        118,
+        122
+      ],
+      "world_bone_excursion": {
+        "root": 0.0,
+        "left": 2.3027054449220924e-05,
+        "right": 2.629693187482045e-05,
+        "hand_l": 0.04417278634314673,
+        "hand_r": 0.0731445429102054
+      },
+      "sha256": "7cbcac6f20a15c0d08acd4ea0052a8f98579f60946b04c58ddbbf1b3b558289d"
+    },
+    "builder_idle": {
+      "unique_rgba_frames": 32,
+      "bounds_inclusive_min_exclusive_max": [
+        36,
+        26,
+        92,
+        121
+      ],
+      "world_bone_excursion": {
+        "root": 0.0,
+        "left": 0.002950263516609098,
+        "right": 0.0029502784285168333,
+        "hand_l": 0.04772931684682522,
+        "hand_r": 0.035779458354442004
+      },
+      "sha256": "816474d59930613ede85e26b7e18ada1de974a57672bb46f073e87d02428ef30"
+    },
+    "builder_walk": {
+      "unique_rgba_frames": 32,
+      "bounds_inclusive_min_exclusive_max": [
+        28,
+        26,
+        100,
+        122
+      ],
+      "world_bone_excursion": {
+        "root": 0.0,
+        "left": 0.13746732454868008,
+        "right": 0.18917095012016275,
+        "hand_l": 0.46249551647869147,
+        "hand_r": 0.3882545305723729
+      },
+      "sha256": "4673526184d9dd595626c6c689a0e2c6735f6c39f57db7bb7cb996e596bc05ae"
+    },
+    "builder_work": {
+      "unique_rgba_frames": 32,
+      "bounds_inclusive_min_exclusive_max": [
+        6,
+        13,
+        122,
+        122
+      ],
+      "world_bone_excursion": {
+        "root": 0.0,
+        "left": 0.0065509266670129435,
+        "right": 0.004726529121398926,
+        "hand_l": 0.2206088137170099,
+        "hand_r": 0.7454224202517332
+      },
+      "sha256": "d5ff277a4cb82a0ef489213b339dee0ae36bed42eecb5b99249902cbcc97a807"
+    }
+  },
+  "fixed_pivot": [
+    64,
+    112
+  ]
+}

@@ -1,0 +1,28 @@
+appId: com.slavs109.fablestead.rebuild
+name: Map, build drawer, settings and back
+---
+- launchApp:
+    clearState: false
+    stopApp: false
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 01-maestro-map
+- tapOn:
+    point: "35%,94%"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 02-maestro-build
+- tapOn:
+    point: "96%,15%"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 03-maestro-map
+- tapOn:
+    point: "67%,94%"
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 04-maestro-settings
+- back
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: 05-maestro-back

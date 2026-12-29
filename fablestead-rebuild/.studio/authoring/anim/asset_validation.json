@@ -1,0 +1,77 @@
+{
+  "frame_count": 128,
+  "states": {
+    "idle": {
+      "unique_rgba_frames": 32,
+      "bounds_inclusive_min_exclusive_max": [
+        34,
+        16,
+        94,
+        121
+      ],
+      "sha256": "20b0b8a9246decb30774855b4d66e9d3d3a8eca26f08536d373af6f20feefd98",
+      "world_bone_excursion": {
+        "root": 0.0,
+        "left": 0.002950263516609098,
+        "right": 0.0029502784285168333,
+        "hand_l": 0.04772931684682522,
+        "hand_r": 0.035779458354442004
+      }
+    },
+    "walk": {
+      "unique_rgba_frames": 32,
+      "bounds_inclusive_min_exclusive_max": [
+        29,
+        16,
+        100,
+        122
+      ],
+      "sha256": "f3a3d4536e5e7249435ee07c3f77acaaf9f747a1c393977969fdbc6e217ad5f0",
+      "world_bone_excursion": {
+        "root": 0.0,
+        "left": 0.13746732454868008,
+        "right": 0.18917095012016275,
+        "hand_l": 0.46249551647869147,
+        "hand_r": 0.3882545305723729
+      }
+    },
+    "work": {
+      "unique_rgba_frames": 32,
+      "bounds_inclusive_min_exclusive_max": [
+        23,
+        15,
+        105,
+        122
+      ],
+      "sha256": "0e93038eec6b3eccc0290c9cc08a312d8d1b05c32f1dabbd2f5ba527112fba50",
+      "world_bone_excursion": {
+        "root": 0.0,
+        "left": 0.013532681847354781,
+        "right": 0.004726488311555901,
+        "hand_l": 0.5969950084229123,
+        "hand_r": 0.6908508165384774
+      }
+    },
+    "guard": {
+      "unique_rgba_frames": 32,
+      "bounds_inclusive_min_exclusive_max": [
+        29,
+        17,
+        99,
+        122
+      ],
+      "sha256": "1693ab09bf5a3af81f1bec912dee975b687c591a06e37fb4dd6371301bdca96a",
+      "world_bone_excursion": {
+        "root": 0.0,
+        "left": 2.3027054449220924e-05,
+        "right": 2.629693187482045e-05,
+        "hand_l": 0.04417278634314673,
+        "hand_r": 0.0731445429102054
+      }
+    }
+  },
+  "fixed_pivot": [
+    64,
+    112
+  ]
+}

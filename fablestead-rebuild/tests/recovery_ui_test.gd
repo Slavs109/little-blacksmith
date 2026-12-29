@@ -54,6 +54,10 @@ func run():
 	game._confirm_dialog.confirmed.emit();game._confirm_dialog.hide();await settle()
 	ck(game.sim.buildings.size()==6 and game.sim.resources.wood==11,"confirmed cancellation returns actual supplies")
 	ck(game._read_world(game.AUTOSAVE_FILE).snapshot()==game.sim.snapshot(),"automatic lifecycle snapshot exact")
-	game.feedback.stop();game.queue_free();await process_frame
+	game.feedback.stop();game.ambient.set_enabled(false)
+	for drain in range(12):
+		await process_frame
+		if DisplayServer.get_name()!="headless":OS.delay_msec(20)
+	game.queue_free();await process_frame
 	print("RECOVERY_UI_TEST ",checks," checks / ",failures," failures")
 	quit(1 if failures else 0)

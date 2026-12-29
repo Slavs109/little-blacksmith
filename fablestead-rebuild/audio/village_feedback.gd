@@ -5,10 +5,10 @@ const RATE := 16000
 const VOICE_COUNT := 3
 const CUE_SECONDS := {
 	"click":0.075, "construct":0.265, "blocked":0.160,
-	"complete":0.315, "alert":0.40
+	"complete":0.315, "alert":0.40, "raid_success":0.58, "raid_loss":0.52
 }
-const PRIORITY := {"click":0,"construct":1,"blocked":2,"complete":2,"alert":3}
-const COOLDOWN_MS := {"click":55,"construct":85,"blocked":140,"complete":180,"alert":280}
+const PRIORITY := {"click":0,"construct":1,"blocked":2,"complete":2,"alert":3,"raid_success":3,"raid_loss":3}
+const COOLDOWN_MS := {"click":55,"construct":85,"blocked":140,"complete":180,"alert":280,"raid_success":350,"raid_loss":350}
 const PEAK_LIMIT := 0.16
 var muted := false
 var volume := 0.74
@@ -150,6 +150,10 @@ func _synthesize(key: String,duration: float) -> AudioStreamWAV:
 				# Two urgent hollow knocks at identical resonant frequency,
 				# not a tune or borrowed fanfare.
 				sample_value=0.095*_knock(t,245.0,20.0)+0.04*_knock(t,615.0,31.0)+0.079*_knock(t-0.145,245.0,24.0)+0.032*_knock(t-0.145,615.0,34.0)
+			"raid_success":
+				sample_value=.092*_knock(t,188.0,17.0)+.06*_knock(t-.07,437.0,20.0)+.04*_knock(t-.23,630.0,23.0)+.024*low*exp(-7.0*t)
+			"raid_loss":
+				sample_value=.103*_knock(t,104.0,13.0)+.068*_knock(t-.18,129.0,15.0)+.026*low*exp(-7.0*t)
 		var edge:=minf(1.0,minf(t/0.004,(duration-t)/0.020))
 		sample_value=clampf(sample_value*maxf(0.0,edge),-PEAK_LIMIT,PEAK_LIMIT)
 		bytes.encode_s16(i*2,roundi(sample_value*32767.0))

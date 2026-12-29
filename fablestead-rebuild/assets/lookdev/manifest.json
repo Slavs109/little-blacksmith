@@ -1,47 +1,73 @@
 {
-  "status": "lookdev only, exact owner approval and actual game review pending",
+  "status": "premium golden-slice internal lookdev, exact in-game owner approval pending; artwork provenance recorded",
   "records": {
     "house": {
       "path": "assets/lookdev/house.png",
-      "source_render_sha256": "8d37961fc1d0f55cfe2f29fa407ce17037485db7d0814191c72b6f8a0312a26d",
-      "sha256": "b5743118c226bc59f3d12a1206af25431a7ad26ff29531d5f5303c4eb5535080",
+      "source_render_sha256": "ba121124ad77c74ad11985492be6035e72628056241060be41820ef60c649ec6",
+      "sha256": "b0f4d7b688f64966a5f98e426a0e18cc5bc17260c462be104a8f7fcec6ce737e",
       "size": [
-        388,
-        356
+        578,
+        482
       ],
       "pivot": [
         0.5,
-        0.9943820224719101
+        0.995850622406639
       ],
       "alpha_bbox": [
         2,
         2,
-        386,
-        354
+        576,
+        480
       ],
-      "origin_camera": "orthographic 3/4; approximate bottom center terrain pivot",
-      "source": "original native Blender authored geometry"
+      "origin_camera": "original generated orthographic 2:1-style illustration; bottom-center terrain pivot",
+      "source": "original AI-generated premium lookdev atlas; exact cell crop, alpha preserved",
+      "atlas_cell": [
+        0,
+        0,
+        768,
+        496
+      ],
+      "source_alpha_bbox": [
+        106,
+        6,
+        680,
+        484
+      ],
+      "transparent_noise_floor": 3
     },
     "camp": {
       "path": "assets/lookdev/camp.png",
-      "source_render_sha256": "d58779a63db198663b5ad334223d8ef0ce9e8c83ca56f79ee0d69772dd2366f9",
-      "sha256": "e051a8df4ca48984895e1637319c0b89033430ad09a4a7312fe17507bb50d750",
+      "source_render_sha256": "ba121124ad77c74ad11985492be6035e72628056241060be41820ef60c649ec6",
+      "sha256": "bc02e0bfbd96665b1cd62ba496f14b72f8028e6b61dc499df04a896daeb5e27b",
       "size": [
-        415,
-        332
+        639,
+        474
       ],
       "pivot": [
         0.5,
-        0.9939759036144579
+        0.9957805907172996
       ],
       "alpha_bbox": [
         2,
         2,
-        413,
-        330
+        637,
+        472
       ],
-      "origin_camera": "orthographic 3/4; approximate bottom center terrain pivot",
-      "source": "original native Blender authored geometry"
+      "origin_camera": "original generated orthographic 2:1-style illustration; bottom-center terrain pivot",
+      "source": "original AI-generated premium lookdev atlas; exact cell crop, alpha preserved",
+      "atlas_cell": [
+        768,
+        0,
+        1536,
+        496
+      ],
+      "source_alpha_bbox": [
+        67,
+        13,
+        702,
+        483
+      ],
+      "transparent_noise_floor": 3
     },
     "tree": {
       "path": "assets/lookdev/tree.png",
@@ -87,66 +113,411 @@
     },
     "farm": {
       "path": "assets/lookdev/farm.png",
-      "source_render_sha256": "5e3b6e087d64eb8377072169b3dc09ee0d538b29964bb9efb7d37398f0aa7932",
-      "sha256": "945ae201a2bc90f0857e791ebb39bc71429de47cdbec129b6cbb4c7576ce77f9",
+      "source_render_sha256": "b7f2adaaa7bbfd81ddc96fba8392990522cfdf52233ad445b6e76d84f9e65bbf",
+      "sha256": "5d58bcfd0829719bb273ad0215dff5278dd97eed05cbd53eaa1ed5ea1a9ac9a8",
       "size": [
-        464,
-        279
+        509,
+        359
       ],
       "pivot": [
         0.5,
-        0.992831541218638
+        0.9944289693593314
       ],
       "alpha_bbox": [
         2,
         2,
-        462,
-        277
+        507,
+        357
       ],
-      "origin_camera": "orthographic 3/4; approximate bottom center terrain pivot",
-      "source": "original native Blender authored geometry"
+      "origin_camera": "original generated orthographic 2:1-style illustration; bottom-center terrain pivot",
+      "source": "original AI-generated premium lookdev atlas; exact cell crop, alpha preserved",
+      "atlas_cell": [
+        0,
+        91,
+        505,
+        446
+      ],
+      "source_alpha_bbox": [
+        0,
+        0,
+        505,
+        355
+      ],
+      "transparent_noise_floor": 3
     },
     "guard_post": {
       "path": "assets/lookdev/guard_post.png",
-      "source_render_sha256": "3096e143be9b378e2413ef2be41c8ff5ee0b7b2792c91d09012b38380059fecb",
-      "sha256": "6eed4626a532b681ff75d64317c4c340091051ba922f977c0fd3a3642f39ced1",
+      "source_render_sha256": "ba121124ad77c74ad11985492be6035e72628056241060be41820ef60c649ec6",
+      "sha256": "dbc17bea78b0d11966c8bf29630ed91068735d02836995981ad272d060bea1d3",
       "size": [
-        344,
-        368
+        324,
+        514
       ],
       "pivot": [
         0.5,
-        0.9945652173913043
+        0.9961089494163424
       ],
       "alpha_bbox": [
         2,
         2,
-        342,
-        366
+        322,
+        512
       ],
-      "origin_camera": "orthographic 3/4; same V2 golden camera/light/pipeline, approximate terrain pivot",
-      "source": "original editable native Blender authored geometry"
+      "origin_camera": "original generated orthographic 2:1-style illustration; bottom-center terrain pivot",
+      "source": "original AI-generated premium lookdev atlas; exact cell crop, alpha preserved",
+      "atlas_cell": [
+        768,
+        496,
+        1536,
+        1024
+      ],
+      "source_alpha_bbox": [
+        233,
+        8,
+        553,
+        518
+      ],
+      "transparent_noise_floor": 3
     },
     "bakery": {
       "path": "assets/lookdev/bakery.png",
-      "source_render_sha256": "ad815527aa3249429d21ee269a5862440f97262f97f5c41c212ca6aad2e68257",
-      "sha256": "6f8e1c1ea85a92b50574315958ee1f1fdf912b539eb39f2b90e37ee5aa0b8fa8",
+      "source_render_sha256": "ba121124ad77c74ad11985492be6035e72628056241060be41820ef60c649ec6",
+      "sha256": "848629bf16d47069ed35951bba78088c2da2fefef3822f92a52671981f4bc3bd",
       "size": [
-        386,
-        329
+        613,
+        481
       ],
       "pivot": [
         0.5,
-        0.993920972644377
+        0.9958419958419958
       ],
       "alpha_bbox": [
         2,
         2,
-        384,
-        327
+        611,
+        479
       ],
-      "origin_camera": "orthographic 3/4; same V2 golden camera/light/pipeline, approximate terrain pivot",
-      "source": "original editable native Blender authored geometry"
+      "origin_camera": "original generated orthographic 2:1-style illustration; bottom-center terrain pivot",
+      "source": "original AI-generated premium lookdev atlas; exact cell crop, alpha preserved",
+      "atlas_cell": [
+        0,
+        496,
+        768,
+        1024
+      ],
+      "source_alpha_bbox": [
+        86,
+        27,
+        695,
+        504
+      ],
+      "transparent_noise_floor": 3
+    },
+    "tree_oak": {
+      "path": "assets/lookdev/tree_oak.png",
+      "source_render_sha256": "be4288f460e649b4461c5dee3a8368128e4de485dde84aee8d88d2e3bb6f5633",
+      "sha256": "fbc9ffa6a518af47c24e20da11b4f0b5db3ecafbb5db7a2e2aa503c18db41712",
+      "size": [
+        607,
+        438
+      ],
+      "pivot": [
+        0.5,
+        0.995433789954338
+      ],
+      "alpha_bbox": [
+        2,
+        2,
+        605,
+        436
+      ],
+      "origin_camera": "original generated orthographic 2:1-style illustration; bottom-center terrain pivot",
+      "source": "original AI-generated premium lookdev atlas; exact cell crop, alpha preserved",
+      "atlas_cell": [
+        144,
+        0,
+        747,
+        434
+      ],
+      "source_alpha_bbox": [
+        0,
+        0,
+        603,
+        434
+      ],
+      "transparent_noise_floor": 3
+    },
+    "tree_pine": {
+      "path": "assets/lookdev/tree_pine.png",
+      "source_render_sha256": "be4288f460e649b4461c5dee3a8368128e4de485dde84aee8d88d2e3bb6f5633",
+      "sha256": "8c9c44cfa47d56110fdd473a944114e887f956997519537add0eb88849c70a34",
+      "size": [
+        370,
+        446
+      ],
+      "pivot": [
+        0.5,
+        0.9955156950672646
+      ],
+      "alpha_bbox": [
+        2,
+        2,
+        368,
+        444
+      ],
+      "origin_camera": "original generated orthographic 2:1-style illustration; bottom-center terrain pivot",
+      "source": "original AI-generated premium lookdev atlas; exact cell crop, alpha preserved",
+      "atlas_cell": [
+        1154,
+        0,
+        1520,
+        442
+      ],
+      "source_alpha_bbox": [
+        0,
+        0,
+        366,
+        442
+      ],
+      "transparent_noise_floor": 3
+    },
+    "tree_birch": {
+      "path": "assets/lookdev/tree_birch.png",
+      "source_render_sha256": "be4288f460e649b4461c5dee3a8368128e4de485dde84aee8d88d2e3bb6f5633",
+      "sha256": "266ec8012f28ef669637c2cf471769b95d3d105d76cd3bfa7e6a8a039ff9f0fc",
+      "size": [
+        438,
+        442
+      ],
+      "pivot": [
+        0.5,
+        0.995475113122172
+      ],
+      "alpha_bbox": [
+        2,
+        2,
+        436,
+        440
+      ],
+      "origin_camera": "original generated orthographic 2:1-style illustration; bottom-center terrain pivot",
+      "source": "original AI-generated premium lookdev atlas; exact cell crop, alpha preserved",
+      "atlas_cell": [
+        227,
+        449,
+        661,
+        887
+      ],
+      "source_alpha_bbox": [
+        0,
+        0,
+        434,
+        438
+      ],
+      "transparent_noise_floor": 3
+    },
+    "terrain_rocks": {
+      "path": "assets/lookdev/terrain_rocks.png",
+      "source_render_sha256": "be4288f460e649b4461c5dee3a8368128e4de485dde84aee8d88d2e3bb6f5633",
+      "sha256": "6ce5e47a670db802a5a084c79741e28861291350a4ed96686ce7632515c1c96a",
+      "size": [
+        516,
+        307
+      ],
+      "pivot": [
+        0.5,
+        0.993485342019544
+      ],
+      "alpha_bbox": [
+        2,
+        2,
+        514,
+        305
+      ],
+      "origin_camera": "original generated orthographic 2:1-style illustration; bottom-center terrain pivot",
+      "source": "original AI-generated premium lookdev atlas; exact cell crop, alpha preserved",
+      "atlas_cell": [
+        1070,
+        520,
+        1582,
+        823
+      ],
+      "source_alpha_bbox": [
+        0,
+        0,
+        512,
+        303
+      ],
+      "transparent_noise_floor": 3
+    },
+    "lumber": {
+      "path": "assets/lookdev/lumber.png",
+      "source_render_sha256": "b7f2adaaa7bbfd81ddc96fba8392990522cfdf52233ad445b6e76d84f9e65bbf",
+      "sha256": "d96710b149a7823d6d3bcb30512ee65151f288f768853c588171518a12884e9d",
+      "size": [
+        466,
+        418
+      ],
+      "pivot": [
+        0.5,
+        0.9952153110047847
+      ],
+      "alpha_bbox": [
+        2,
+        2,
+        464,
+        416
+      ],
+      "origin_camera": "original generated orthographic 2:1-style illustration; bottom-center terrain pivot",
+      "source": "original AI-generated premium lookdev atlas; exact cell crop, alpha preserved",
+      "atlas_cell": [
+        528,
+        46,
+        990,
+        460
+      ],
+      "source_alpha_bbox": [
+        0,
+        0,
+        462,
+        414
+      ],
+      "transparent_noise_floor": 3
+    },
+    "quarry": {
+      "path": "assets/lookdev/quarry.png",
+      "source_render_sha256": "b7f2adaaa7bbfd81ddc96fba8392990522cfdf52233ad445b6e76d84f9e65bbf",
+      "sha256": "c5f837397d1b6193d0b0fb8a63652957fca86483ed03dfef30918671e4f8b055",
+      "size": [
+        514,
+        436
+      ],
+      "pivot": [
+        0.5,
+        0.9954128440366973
+      ],
+      "alpha_bbox": [
+        2,
+        2,
+        512,
+        434
+      ],
+      "origin_camera": "original generated orthographic 2:1-style illustration; bottom-center terrain pivot",
+      "source": "original AI-generated premium lookdev atlas; exact cell crop, alpha preserved",
+      "atlas_cell": [
+        1023,
+        31,
+        1533,
+        463
+      ],
+      "source_alpha_bbox": [
+        0,
+        0,
+        510,
+        432
+      ],
+      "transparent_noise_floor": 3
+    },
+    "market": {
+      "path": "assets/lookdev/market.png",
+      "source_render_sha256": "b7f2adaaa7bbfd81ddc96fba8392990522cfdf52233ad445b6e76d84f9e65bbf",
+      "sha256": "0003fcaf361b0fbba57ae320791c843c1de9830cfbd36b8d40edf266e431cb56",
+      "size": [
+        474,
+        454
+      ],
+      "pivot": [
+        0.5,
+        0.9955947136563876
+      ],
+      "alpha_bbox": [
+        2,
+        2,
+        472,
+        452
+      ],
+      "origin_camera": "original generated orthographic 2:1-style illustration; bottom-center terrain pivot",
+      "source": "original AI-generated premium lookdev atlas; exact cell crop, alpha preserved",
+      "atlas_cell": [
+        20,
+        530,
+        490,
+        980
+      ],
+      "source_alpha_bbox": [
+        0,
+        0,
+        470,
+        450
+      ],
+      "transparent_noise_floor": 3
+    },
+    "storehouse": {
+      "path": "assets/lookdev/storehouse.png",
+      "source_render_sha256": "b7f2adaaa7bbfd81ddc96fba8392990522cfdf52233ad445b6e76d84f9e65bbf",
+      "sha256": "eddb84d6cccda5675df33efd0437706908813bfffb4bc01aced8409b64addc0c",
+      "size": [
+        569,
+        480
+      ],
+      "pivot": [
+        0.5,
+        0.9958333333333333
+      ],
+      "alpha_bbox": [
+        2,
+        2,
+        567,
+        478
+      ],
+      "origin_camera": "original generated orthographic 2:1-style illustration; bottom-center terrain pivot",
+      "source": "original AI-generated premium lookdev atlas; exact cell crop, alpha preserved",
+      "atlas_cell": [
+        485,
+        514,
+        1050,
+        990
+      ],
+      "source_alpha_bbox": [
+        0,
+        0,
+        565,
+        476
+      ],
+      "transparent_noise_floor": 3
+    },
+    "well": {
+      "path": "assets/lookdev/well.png",
+      "source_render_sha256": "b7f2adaaa7bbfd81ddc96fba8392990522cfdf52233ad445b6e76d84f9e65bbf",
+      "sha256": "fdd6f96ae7b632e9e70079e9cbe36e68528a534db6b0bcbda5788ca551d09f92",
+      "size": [
+        375,
+        474
+      ],
+      "pivot": [
+        0.5,
+        0.9957805907172996
+      ],
+      "alpha_bbox": [
+        2,
+        2,
+        373,
+        472
+      ],
+      "origin_camera": "original generated orthographic 2:1-style illustration; bottom-center terrain pivot",
+      "source": "original AI-generated premium lookdev atlas; exact cell crop, alpha preserved",
+      "atlas_cell": [
+        1103,
+        522,
+        1474,
+        992
+      ],
+      "source_alpha_bbox": [
+        0,
+        0,
+        371,
+        470
+      ],
+      "transparent_noise_floor": 3
     }
   }
 }

@@ -7,11 +7,12 @@ signal building_selected(id: int)
 signal zoom_changed(value: float)
 
 const MODEL_PATH := "res://assets/lookdev/"
-const MODEL_KEYS := ["house","camp","tree","villager","farm","farmer","terrain_pine","well","mill","workshop","market","granary","hall","bakery","guard_post"]
-const GRASS := Color("#78b94a")
-const GRASS_DARK := Color("#4b963b")
-const GRASS_LIGHT := Color("#a6ce62")
-const WARM_SOIL := Color("#c79959")
+const SCENIC_KEYS := ["tree_oak","tree_pine","tree_birch","terrain_rocks","scrub"]
+const MODEL_KEYS := ["house","camp","tree","villager","farm","farmer","terrain_pine","well","mill","workshop","market","granary","hall","bakery","guard_post","lumber","quarry","storehouse"]
+const GRASS := Color("#849952")
+const GRASS_DARK := Color("#516e46")
+const GRASS_LIGHT := Color("#a7b975")
+const WARM_SOIL := Color("#a98a59")
 const INK := Color("#283a32")
 
 var world
@@ -32,6 +33,8 @@ var simulation_running:=true
 var _safe_rect:=Rect2()
 var _occlusions:Array[Rect2]=[]
 var _models:Dictionary={}
+var _scenic_models:Dictionary={}
+var _ground_texture:Texture2D
 var _model_counts:Dictionary={}
 # Manifest-approved exact alpha crop pivots (source PNGs untouched).
 const MODEL_PIVOTS:Dictionary={"house":.994382,"camp":.993976,"tree":.994638,"villager":.991304,"farm":.992832,"guard_post":.994565,"bakery":.993921}
@@ -45,22 +48,63 @@ var _mouse_start:=Vector2.ZERO
 var _mouse_previous:=Vector2.ZERO
 var _mouse_dragged:=false
 var _touch_stamp:=-1000
+const ANIM_BASE:="res://assets/lookdev/animated/premium_v2/"
+const ANIM_SIZE:=128
+const ANIM_PIVOT:=Vector2(64,112)
+const ANIM_BODY:=94.0
+const ANIM_FPS:Dictionary={"idle":3.0,"walk":12.0,"work":8.0,"guard":8.0}
+var _resident_atlases:Dictionary={}
+var _role_atlases:Dictionary={}
+var _anim_phase:Dictionary={}
+var _anim_frame:Dictionary={}
+var _anim_state:Dictionary={}
+var _anim_direction:Dictionary={}
+var simulation_rate:float=1.0
+var _effects:Array[Dictionary]=[]
+var _visual_time:float=0.0
+var _draw_budget:float=0.0
 var _people_positions:Dictionary={}
 var _people_targets:Dictionary={}
 var _people_rows:Dictionary={}
 var _terrain_cache:Dictionary={}
 var _terrain_seed:=7
+var _path_cache_key:=""
+var _path_segments:Array[Vector2]=[]
+var _path_nodes:Array[Vector2]=[]
+var _scenic_trees:Array[Dictionary]=[]
 var _render_stats:Dictionary={}
 
 func _ready()->void:
 	mouse_filter=Control.MOUSE_FILTER_STOP
 	clip_contents=true
+	texture_repeat=CanvasItem.TEXTURE_REPEAT_MIRROR
+	texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	if ResourceLoader.exists("res://assets/terrain/grass_albedo.png"):_ground_texture=load("res://assets/terrain/grass_albedo.png")
 	for key:String in MODEL_KEYS:
 		var path:=MODEL_PATH+key+".png"
 		if not ResourceLoader.exists(path):continue
 		var texture:=load(path) as Texture2D
 		if texture!=null and mini(texture.get_width(),texture.get_height())>=48 and maxi(texture.get_width(),texture.get_height())<=1024:
 			_models[key]=texture
+	for key:String in SCENIC_KEYS:
+		var path:=MODEL_PATH+key+".png"
+		if ResourceLoader.exists(path):
+			var texture:=load(path) as Texture2D
+			if texture!=null and mini(texture.get_width(),texture.get_height())>=48 and maxi(texture.get_width(),texture.get_height())<=1024:
+				_scenic_models[key]=texture
+	for state:String in ANIM_FPS:
+		var path:=ANIM_BASE+"resident_"+state+".png"
+		if ResourceLoader.exists(path):
+			var texture:=load(path) as Texture2D
+			if texture!=null and texture.get_size()==Vector2(1024,512):_resident_atlases[state]=texture
+	for role in ["farmer","builder","guard"]:
+		var atlases:Dictionary={}
+		for state in ["idle","walk","work"]:
+			var path:=ANIM_BASE+String(role)+"_"+String(state)+".png"
+			if ResourceLoader.exists(path):
+				var tex:=load(path) as Texture2D
+				if tex!=null and tex.get_size()==Vector2(1024,512):atlases[state]=tex
+		if atlases.size()==3:_role_atlases[role]=atlases
 	resized.connect(_resize_view)
 
 func _resize_view()->void:
@@ -72,7 +116,11 @@ func set_world(value)->void:
 	_people_positions.clear()
 	_people_targets.clear()
 	_people_rows.clear()
+	_anim_phase.clear();_anim_frame.clear();_anim_state.clear();_anim_direction.clear();_effects.clear()
 	_terrain_cache.clear()
+	_path_cache_key=""
+	_path_segments.clear()
+	_path_nodes.clear()
 	_terrain_seed=int(world.seed) if world!=null else 7
 	selected_cell=Vector2i(-1,-1)
 	selected_building_id=-1
@@ -138,7 +186,7 @@ func reset_camera()->void:
 			if String(row.type)=="camp":
 				camera_center=_building_center(row)
 				break
-	zoom=.86
+	zoom=1.04
 	pan_offset=_safe().get_center()-size*.5
 	_update_projection()
 	zoom_changed.emit(zoom)
@@ -221,21 +269,51 @@ func _terrain(cell:Vector2i)->String:
 	if world==null or not _inside(cell):return "grass"
 	return String(world.terrain_at(cell.x,cell.y))
 
+## Shared corner pigments are sampled in world space; no visible repeating
+## diamond color seams. Beyond the legal map is a decorative landscape only.
+func _scenic_terrain(cell:Vector2i)->String:
+	var edge:=Vector2i(clampi(cell.x,0,grid_size.x-1),clampi(cell.y,0,grid_size.y-1))
+	if _inside(cell):return _terrain(cell)
+	var distance:=Vector2(cell-edge).length()
+	var terrain:=_terrain(edge)
+	if terrain=="water" and distance<5.0:return "water"
+	return "grass"
+
 func _tile_pigment(cell:Vector2i,corner:Vector2)->Color:
 	var k:=Vector4i(cell.x,cell.y,roundi(corner.x*2),roundi(corner.y*2))
 	if _terrain_cache.has(k):return _terrain_cache[k]
-	var terrain:=_terrain(cell)
+	var terrain:=_scenic_terrain(cell)
 	var world_pos:=Vector2(cell)+corner
-	var broad:=_smooth_noise(world_pos,5.0,3)
-	var fine:=_smooth_noise(world_pos,1.7,9)
-	var grass:=GRASS.lerp(GRASS_DARK,smoothstep(.34,.86,broad)*.78).lerp(GRASS_LIGHT,smoothstep(.62,.12,broad)*.64)
-	grass=grass.lerp(GRASS_LIGHT,fine*.07)
+	var broad:=_smooth_noise(world_pos,6.2,3)
+	var mid:=_smooth_noise(world_pos,2.8,19)
+	var fine:=_smooth_noise(world_pos,.83,9)
+	var grass:=GRASS.lerp(GRASS_DARK,smoothstep(.38,.85,broad)*.72)
+	grass=grass.lerp(GRASS_LIGHT,smoothstep(.62,.12,broad)*.58)
+	grass=grass.lerp(Color("#9b8352"),smoothstep(.60,.95,mid)*.29)
+	grass=grass.lerp(Color("#364d3b"),smoothstep(.14,.65,fine)*.11)
+	# Each shared corner has equal contribution from its adjacent ground
+	# cells; wooded/rocky earth blends gradually instead of checkerboarding.
 	var result:=grass
+	if terrain not in ["water","pond","river"]:
+		var forest_weight:=0.0
+		var rock_weight:=0.0
+		for oy in [-.5,.5]:
+			for ox in [-.5,.5]:
+				var t:=_scenic_terrain(Vector2i((world_pos+Vector2(ox,oy)).round()))
+				if t=="forest":forest_weight+=.25
+				elif t=="rock":rock_weight+=.25
+		result=result.lerp(Color("#3a5740"),forest_weight*.45)
+		result=result.lerp(Color("#8d8d71"),rock_weight*.35)
 	match terrain:
-		"forest","wood","woods":result=grass.lerp(Color("#4e9b3e"),.35)
-		"stone","rock","mountain","quarry":result=grass.lerp(Color("#a1b09c"),.27+broad*.12)
-		"water","pond","river":result=Color("#41b8c8").lerp(Color("#278eb3"),broad)
-		"sand","dirt","road","path":result=WARM_SOIL.lerp(Color("#e1b875"),fine*.6)
+		"water","pond","river":
+			result=Color("#3d7775").lerp(Color("#28545f"),broad*.75)
+			result=result.lerp(Color("#62a09a"),fine*.20)
+		"sand","dirt","road","path":result=WARM_SOIL.lerp(Color("#c6a675"),fine*.45)
+	if not _inside(cell):
+		var edge:=Vector2i(clampi(cell.x,0,grid_size.x-1),clampi(cell.y,0,grid_size.y-1))
+		var dist:=Vector2(cell-edge).length()
+		var haze:=Color("#506952") if terrain!="water" else Color("#365e62")
+		result=result.lerp(haze,clampf(.10+dist*.025,0.0,.52))
 	_terrain_cache[k]=result
 	return result
 
@@ -257,6 +335,26 @@ func _submit(batch:Dictionary)->void:
 	if not batch.indices.is_empty():
 		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),batch.indices,batch.points,batch.colors)
 
+func _surface_cell(batch:Dictionary,cell:Vector2i,terrain:String,outer:bool)->void:
+	if _ground_texture==null or terrain=="water":return
+	var start:int=batch.points.size()
+	# World UV is stable through pan and zoom, and mirrored at seams.
+	for corner in [Vector2(-.5,-.5),Vector2(.5,-.5),Vector2(.5,.5),Vector2(-.5,.5)]:
+		var p:Vector2=Vector2(cell)+Vector2(corner)
+		batch.points.append(project_cell(p))
+		batch.uv.append(p/3.6)
+		var tone:=_smooth_noise(p,5.7,17)
+		var modulate:=Color(.92,.98,.97,.72).lerp(Color(.77,.85,.68,.67),tone)
+		if terrain=="rock":modulate=Color(.94,.95,.84,.46)
+		if terrain=="forest":modulate=Color(.76,.89,.74,.60)
+		if outer:modulate.a*=.60
+		batch.colors.append(modulate)
+	for index in [0,1,2,0,2,3]:batch.indices.append(start+index)
+
+func _submit_surface(batch:Dictionary)->void:
+	if _ground_texture!=null and not batch.indices.is_empty():
+		RenderingServer.canvas_item_add_triangle_array(get_canvas_item(),batch.indices,batch.points,batch.colors,batch.uv,PackedInt32Array(),PackedFloat32Array(),_ground_texture.get_rid())
+
 func _diamond(at:Vector2,scale:=1.0)->PackedVector2Array:
 	var hw:=tile_pixels*.5*scale
 	var hh:=tile_pixels*.25*scale
@@ -277,40 +375,207 @@ func _shadow(batch:Dictionary,at:Vector2,radii:Vector2)->void:
 		for i in 14:
 			var angle:=float(i)*TAU/14.0
 			points.append(at+move+Vector2(cos(angle),sin(angle))*radii*scale)
-		_poly(batch,points,Color(.10,.20,.08,.16 if layer==0 else .23))
+		_poly(batch,points,Color(.13,.17,.10,.20 if layer==0 else .29))
 
+## Irregular shore ribbons are confined to actual water (or decorative
+## continuation of that water outside the legal map). No gameplay cells move.
 func _shore_bank(batch:Dictionary,cell:Vector2i)->void:
-	# A sandy bank is a thin native decoration strictly inside real water
-	# tiles. Placement and the authoritative grid remain unchanged.
 	for dir:Vector2i in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
 		var neighbor:=cell+dir
-		if not _inside(neighbor) or _terrain(neighbor)=="water":continue
+		if _scenic_terrain(neighbor)=="water":continue
 		var center:=Vector2(cell)
 		var normal:=Vector2(dir)
-		var tangent:=Vector2(-dir.y,dir.x)*.5
-		var a:=center+normal*.5+tangent
-		var b:=center+normal*.5-tangent
-		var c:=b-normal*.13
-		var d:=a-normal*.13
-		_poly(batch,PackedVector2Array([project_cell(a),project_cell(b),project_cell(c),project_cell(d)]),Color("#d8c48a"))
-		var e:=c-normal*.075
-		var f:=d-normal*.075
-		_poly(batch,PackedVector2Array([project_cell(d),project_cell(c),project_cell(e),project_cell(f)]),Color("#81c4b1"))
+		var tangent:=Vector2(-dir.y,dir.x)
+		for i in 4:
+			var a:=center+normal*.5+tangent*(-.5+float(i)*.25)
+			var b:=center+normal*.5+tangent*(-.5+float(i+1)*.25)
+			var wa:=.07+.14*_smooth_noise(a,1.5,27)
+			var wb:=.07+.14*_smooth_noise(b,1.5,27)
+			var c:=b-normal*wb
+			var d:=a-normal*wa
+			_poly(batch,PackedVector2Array([project_cell(a),project_cell(b),project_cell(c),project_cell(d)]),Color("#b2a479"))
+			var e:=c-normal*.07
+			var f:=d-normal*.07
+			_poly(batch,PackedVector2Array([project_cell(d),project_cell(c),project_cell(e),project_cell(f)]),Color("#73a99a"))
+			if i%2==0:
+				var aa:=d-normal*.08
+				var bb:=aa+(e-f)*.5
+				_poly(batch,PackedVector2Array([project_cell(aa),project_cell(bb),project_cell(bb-normal*.015),project_cell(aa-normal*.015)]),Color(.75,.85,.73,.70))
+
+func _oval(batch:Dictionary,at:Vector2,radii:Vector2,color:Color,points_count:=8)->void:
+	var pts:=PackedVector2Array()
+	for i in points_count:
+		var theta:=float(i)*TAU/float(points_count)
+		pts.append(at+Vector2(cos(theta),sin(theta))*radii)
+	_poly(batch,pts,color)
+
+func _grass_detail(batch:Dictionary,cell:Vector2i,at:Vector2,terrain:String)->void:
+	var hash:=_seed_noise(cell.x,cell.y,21)
+	if terrain=="water":
+		for n in 2:
+			var sample:=_seed_noise(cell.x,cell.y,72+n)
+			var q:=at+_iso(Vector2((_seed_noise(cell.x,cell.y,66+n)-.5)*.62,(sample-.5)*.70))
+			var reach:=tile_pixels*(.04+sample*.1)
+			if not reduced_motion:q.x+=sin(_visual_time*.8+sample*TAU)*tile_pixels*.025
+			_poly(batch,PackedVector2Array([q-Vector2(reach,0),q+Vector2(0,-tile_pixels*.008),q+Vector2(reach,0),q+Vector2(reach*.15,tile_pixels*.007)]),Color(.69,.84,.76,.12+sample*.21))
+		return
+	var q:=at+_iso(Vector2((_seed_noise(cell.x,cell.y,22)-.5)*.58,(_seed_noise(cell.x,cell.y,23)-.5)*.58))
+	if terrain=="rock":
+		var radius:=tile_pixels*(.075+hash*.10)
+		_oval(batch,q,Vector2(radius,radius*.36),Color(.48,.50,.37,.15),7)
+		return
+	# Small clusters of broad-leaf meadow shapes and gold-green blades.
+	# All decoration is projected consistently, and not tappable.
+	var clump_count:=2 if hash<.65 else 1
+	for j in clump_count:
+		var f:=_seed_noise(cell.x,cell.y,45+j)
+		var pos:=q+_iso(Vector2((f-.5)*.49,(_seed_noise(cell.x,cell.y,55+j)-.5)*.44))
+		var h:=tile_pixels*(.04+f*.05)
+		var ink:=Color("#455c36").lerp(Color("#78884d"),f*.75)
+		for i in 3:
+			var base:=pos+Vector2((i-1)*h*.34,0)
+			_poly(batch,PackedVector2Array([base-Vector2(h*.12,0),base+Vector2((i-1)*h*.36,-h*(.55+f*.45)),base+Vector2(h*.14,0)]),ink)
+		if hash<.13:
+			var blossom:=pos+Vector2(h*.22,-h*.72)
+			_oval(batch,blossom,Vector2(h*.20,h*.15),Color("#c1ad78"),5)
+	if hash>.81:
+		_oval(batch,q,Vector2(tile_pixels*.045,tile_pixels*.018),Color(.75,.68,.44,.31),6)
+
+func _path_sites()->void:
+	# Authoritative building positions are the only input; WorldSim is
+	# never modified. A cached grass-only walking network joins real
+	# approach cells, not occupied or water tiles.
+	var key:=""
+	for b:Dictionary in world.buildings:key+="%d:%d:%d:%d:%d;"%[b.id,b.x,b.y,b.width,b.height]
+	if key==_path_cache_key:return
+	_path_cache_key=key
+	_path_segments.clear()
+	_path_nodes.clear()
+	if world.buildings.is_empty():return
+	var camp:Dictionary=world.buildings[0]
+	var root_cells:Array[Vector2i]=world._approach(camp)
+	if root_cells.is_empty():return
+	var root:Vector2i=root_cells[0]
+	for candidate:Vector2i in root_cells:
+		if _terrain(candidate)=="grass":
+			root=candidate
+			break
+	var parent:Dictionary={root:root}
+	var queue:Array[Vector2i]=[root]
+	var head:=0
+	while head<queue.size():
+		var cell:Vector2i=queue[head]
+		head+=1
+		for d:Vector2i in [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]:
+			var n:=cell+d
+			if parent.has(n) or not _inside(n) or _terrain(n)!="grass" or not world.building_at(n.x,n.y).is_empty():continue
+			parent[n]=cell
+			queue.append(n)
+	var covered:Dictionary={}
+	for b:Dictionary in world.buildings:
+		var exits:Array[Vector2i]=world._approach(b)
+		var best:=Vector2i(-1,-1)
+		var best_cost:=100000
+		for c:Vector2i in exits:
+			if not parent.has(c):continue
+			var cursor:=c
+			var cost:=0
+			while cursor!=root and cost<best_cost:
+				cursor=parent[cursor]
+				cost+=1
+			if cost<best_cost:
+				best=c
+				best_cost=cost
+		if best.x<0:continue
+		_path_segments.append(_building_center(b))
+		_path_segments.append(Vector2(best))
+		var cursor:=best
+		while cursor!=root and not covered.has(cursor):
+			covered[cursor]=true
+			var next:Vector2i=parent[cursor]
+			_path_segments.append(Vector2(cursor))
+			_path_segments.append(Vector2(next))
+			_path_nodes.append(Vector2(cursor))
+			cursor=next
+	if not _path_segments.is_empty():_path_nodes.append(Vector2(root))
+
+func _paths(batch:Dictionary)->void:
+	_path_sites()
+	# Soft worn paths, not uniform ruler-edged street strips. All curves stay
+	# inside the original walkable corridor and remain purely decorative.
+	for layer in 2:
+		var color:=Color(.52,.43,.27,.23) if layer==0 else Color(.72,.59,.36,.44)
+		var width:=.205 if layer==0 else .115
+		for i in range(0,_path_segments.size(),2):
+			var a:Vector2=_path_segments[i]
+			var b:Vector2=_path_segments[i+1]
+			if a.distance_squared_to(b)<.001:continue
+			var d:Vector2=(b-a).normalized().orthogonal()
+			var curve:=(_smooth_noise((a+b)*.5,1.45,82)-.5)*.14
+			for j in range(4):
+				var t0:=float(j)*.25
+				var t1:=float(j+1)*.25
+				var p:=a.lerp(b,t0)+d*sin(t0*PI)*curve
+				var q:=a.lerp(b,t1)+d*sin(t1*PI)*curve
+				var aw:=width*(.73+_smooth_noise(p,1.3,82)*.46)
+				var bw:=width*(.73+_smooth_noise(q,1.3,82)*.46)
+				_poly(batch,PackedVector2Array([project_cell(p+d*aw),project_cell(q+d*bw),project_cell(q-d*bw),project_cell(p-d*aw)]),color)
+		for n:Vector2 in _path_nodes:
+			_oval(batch,project_cell(n),Vector2(tile_pixels*width*.68,tile_pixels*width*.31),color,10)
 
 func _draw_map()->void:
 	var ground:=_batch()
+	var landscape:=_batch()
+	var surface:Dictionary=_batch()
+	surface.uv=PackedVector2Array()
 	var nature:=_batch()
 	var banks:=_batch()
+	var scenic_banks:=_batch()
+	var details:=_batch()
+	var trails:=_batch()
 	var grid_lines:=PackedVector2Array()
 	var visible:=0
-	# Grid itself is authoritative; background is decorative color only.
-	var corners:=PackedVector2Array([project_cell(Vector2(-.5,-.5)),project_cell(Vector2(grid_size.x-.5,-.5)),project_cell(Vector2(grid_size.x-.5,grid_size.y-.5)),project_cell(Vector2(-.5,grid_size.y-.5))])
-	var lip:=Vector2(0,tile_pixels*.17)
-	var shadow:=PackedVector2Array()
-	for p in corners:shadow.append(p+lip+Vector2(6,7))
-	draw_colored_polygon(shadow,Color("#75a580"))
-	draw_colored_polygon(PackedVector2Array([corners[1],corners[2],corners[2]+lip,corners[1]+lip]),Color("#657d3c"))
-	draw_colored_polygon(PackedVector2Array([corners[2],corners[3],corners[3]+lip,corners[2]+lip]),Color("#99854c"))
+	# Paint continuous surrounding countryside from the current camera's
+	# inverted extents. It never enters terrain, hit, save, or build stats.
+	var top_left:=screen_to_world(Vector2(-tile_pixels,-tile_pixels))
+	var top_right:=screen_to_world(Vector2(size.x+tile_pixels,-tile_pixels))
+	var bottom_left:=screen_to_world(Vector2(-tile_pixels,size.y+tile_pixels))
+	var bottom_right:=screen_to_world(size+Vector2.ONE*tile_pixels)
+	var low:=top_left.min(top_right).min(bottom_left).min(bottom_right).floor()
+	var high:=top_left.max(top_right).max(bottom_left).max(bottom_right).ceil()
+	var scenic_count:=0
+	_scenic_trees.clear()
+	for y in range(maxi(-60,int(low.y)),mini(grid_size.y+60,int(high.y)+1)):
+		for x in range(maxi(-60,int(low.x)),mini(grid_size.x+60,int(high.x)+1)):
+			var cell:=Vector2i(x,y)
+			if _inside(cell):continue
+			var at:=project_cell(Vector2(cell))
+			if not _on_screen(at,tile_pixels):continue
+			var terrain:=_scenic_terrain(cell)
+			var start:int=landscape.points.size()
+			for offset:Vector2 in [Vector2(-.5,-.5),Vector2(.5,-.5),Vector2(.5,.5),Vector2(-.5,.5)]:
+				landscape.points.append(project_cell(Vector2(cell)+offset))
+				landscape.colors.append(_tile_pigment(cell,offset))
+			for index in [0,1,2,0,2,3]:landscape.indices.append(start+index)
+			_surface_cell(surface,cell,terrain,true)
+			if terrain=="water":_shore_bank(scenic_banks,cell)
+			if _seed_noise(x,y,47)<.40:_grass_detail(details,cell,at,terrain)
+			# Decorative distant woodland beyond the legal boundary. The
+			# subdued paint differentiates noninteractive surroundings.
+			var nearest:=Vector2i(clampi(x,0,grid_size.x-1),clampi(y,0,grid_size.y-1))
+			var dist:=Vector2(cell-nearest).length()
+			if terrain=="grass" and dist>1.6:
+				var canopy_noise:=_smooth_noise(Vector2(cell),5.0,87)
+				var h:=_seed_noise(x,y,88)
+				if canopy_noise>.57 and h<(.15 if zoom>=.75 else .07):
+					var shift:=_iso(Vector2(_seed_noise(x,y,89)-.5,_seed_noise(x,y,91)-.5)*.5)
+					_scenic_trees.append({"at":at+shift,"depth":at.y+shift.y,"kind":"scenic_tree","variant":h/.15})
+			scenic_count+=1
+	if _scenic_trees.size()>96:
+		_scenic_trees.sort_custom(func(a,b):return (a.at as Vector2).distance_squared_to(size*.5)<(b.at as Vector2).distance_squared_to(size*.5))
+		_scenic_trees.resize(96)
+	_submit(landscape)
+	_submit(scenic_banks)
 	for y in grid_size.y:
 		for x in grid_size.x:
 			var cell:=Vector2i(x,y)
@@ -323,6 +588,7 @@ func _draw_map()->void:
 				ground.points.append(project_cell(Vector2(cell)+offset))
 				ground.colors.append(_tile_pigment(cell,offset))
 			for index in [0,1,2,0,2,3]:ground.indices.append(start+index)
+			_surface_cell(surface,cell,terrain,false)
 			if build_mode:
 				var pts:=_diamond(at)
 				grid_lines.append(pts[0]);grid_lines.append(pts[1])
@@ -332,36 +598,32 @@ func _draw_map()->void:
 				if y==0 or x==grid_size.x-1:
 					grid_lines.append(pts[3]);grid_lines.append(pts[0])
 			if terrain=="water":_shore_bank(banks,cell)
-			# Tiny native vegetation/shore marks; not resource objects.
-			var hash:=_seed_noise(x,y,21)
-			if terrain in ["grass","plain","land","forest","wood","woods"] and hash<.45:
-				var q:=at+Vector2((_seed_noise(x,y,22)-.5)*tile_pixels*.46,(_seed_noise(x,y,23)-.5)*tile_pixels*.16)
-				var h:=tile_pixels*.065
-				for i in 3:
-					var p:=q+Vector2((i-1)*h*.45,0)
-					_poly(nature,PackedVector2Array([p-Vector2(h*.18,0),p+Vector2((i-1)*h*.38,-h),p+Vector2(h*.18,0)]),Color("#4d9138").lerp(Color("#9fc850"),float(i)*.20))
-			elif terrain in ["stone","rock","mountain","quarry"]:
-				var patch:=PackedVector2Array()
-				for i in 9:
-					var angle:=float(i)*TAU/9.0
-					var radius:=.24+_seed_noise(x+i,y,42)*.1
-					patch.append(at+_iso(Vector2(cos(angle),sin(angle))*radius))
-				_poly(nature,patch,Color("#8eaa8b").lerp(Color("#b5b7a2"),hash*.35))
-			elif terrain in ["water","pond","river"] and hash<.5:
-				var q:=at+Vector2((hash-.25)*tile_pixels*.3,0)
-				_poly(nature,PackedVector2Array([q-Vector2(tile_pixels*.14,0),q+Vector2(0,-tile_pixels*.015),q+Vector2(tile_pixels*.14,0),q+Vector2(0,tile_pixels*.015)]),Color(.72,.95,.92,.55))
+			_grass_detail(details,cell,at,terrain)
+			# Rock areas fade into the meadow rather than visible square tiles.
+			if terrain=="rock":
+				var q:=at+_iso(Vector2(_seed_noise(x,y,63)-.5,_seed_noise(x,y,64)-.5)*.20)
+				_oval(nature,q,Vector2(tile_pixels*.25,tile_pixels*.11),Color(.36,.40,.27,.12),6)
 	_submit(ground)
+	_submit_surface(surface)
 	_submit(banks)
 	_submit(nature)
-	if build_mode and not grid_lines.is_empty():draw_multiline(grid_lines,Color(.20,.33,.10,.30),1.0,true)
-	_render_stats={"visible_tiles":visible,"ground_triangles":ground.indices.size()/3,"detail_triangles":nature.indices.size()/3+banks.indices.size()/3}
+	_submit(details)
+	_paths(trails)
+	_submit(trails)
+	if build_mode and not grid_lines.is_empty():
+		draw_multiline(grid_lines,Color(.12,.21,.13,.32),1.0,true)
+		var boundary:=PackedVector2Array([project_cell(Vector2(-.5,-.5)),project_cell(Vector2(grid_size.x-.5,-.5)),project_cell(Vector2(grid_size.x-.5,grid_size.y-.5)),project_cell(Vector2(-.5,grid_size.y-.5)),project_cell(Vector2(-.5,-.5))])
+		draw_polyline(boundary,Color(.86,.76,.54,.68),2.2,true)
+	_render_stats={"visible_tiles":visible,"ground_triangles":ground.indices.size()/3,"detail_triangles":nature.indices.size()/3+banks.indices.size()/3,"scenic_tiles":scenic_count,"scenic_triangles":landscape.indices.size()/3+scenic_banks.indices.size()/3,"brush_triangles":details.indices.size()/3,"trail_triangles":trails.indices.size()/3}
 
 func _model(key:String,at:Vector2,height:float,modulate:=Color.WHITE)->bool:
-	var texture:Texture2D=_models.get(key)
+	var texture:Texture2D=_scenic_models.get(key,_models.get(key))
 	if texture==null:return false
 	var width:=height*float(texture.get_width())/maxf(1.0,float(texture.get_height()))
-	draw_texture_rect(texture,Rect2(at-Vector2(width*.5,height*float(MODEL_PIVOTS.get(key,.985))),Vector2(width,height)),false,modulate)
+	draw_texture_rect(texture,Rect2(at-Vector2(width*.5,height*(1.0-2.0/float(texture.get_height()))),Vector2(width,height)),false,modulate)
 	_model_counts[key]=int(_model_counts.get(key,0))+1
+	if key in ["tree_oak","tree_pine","tree_birch"]:
+		_model_counts["tree"]=int(_model_counts.get("tree",0))+1
 	return true
 
 # Native original chunky dimensional fallbacks for structures without
@@ -397,10 +659,19 @@ func _cottage(at:Vector2,body:Color,roof:Color,scale:=1.0)->void:
 	draw_colored_polygon(PackedVector2Array([door+Vector2(-4,1),door+Vector2(5,-3),door+Vector2(5,-tile_pixels*.20),door+Vector2(-4,-tile_pixels*.18)]),Color("#75513a"))
 	draw_circle(door+Vector2(2,-tile_pixels*.09),1.4,Color("#f0c270"))
 
-func _tree(at:Vector2,variant:float)->void:
-	var height:=tile_pixels*(.97+variant*.37)
+func _tree(at:Vector2,variant:float,opacity:=1.0,scenic:=false)->void:
+	var height:=tile_pixels*(.91+variant*.41)*(.86 if scenic else 1.0)
 	var key:="terrain_pine" if variant>.62 and _models.has("terrain_pine") else "tree"
-	if _model(key,at,height):return
+	if variant>.67 and _scenic_models.has("tree_pine"):key="tree_pine"
+	elif variant<.27 and _scenic_models.has("tree_birch"):key="tree_birch"
+	elif _scenic_models.has("tree_oak"):key="tree_oak"
+	if _models.has(key) or _scenic_models.has(key):
+		var foliage:=Color(.77,.84,.73,opacity).lerp(Color(.98,.91,.72,opacity),variant)
+		if scenic:foliage=foliage.lerp(Color(.60,.70,.64,.84),.78)
+		draw_set_transform(at,0.0,Vector2(-1 if variant<.28 else 1,1))
+		_model(key,Vector2.ZERO,height,foliage)
+		draw_set_transform(Vector2.ZERO,0.0,Vector2.ONE)
+		return
 	var trunk:=Color("#976641")
 	_prism(at,.07,.07,.42,trunk)
 	var p:=at-Vector2(0,height*.53)
@@ -420,12 +691,30 @@ func _crop(at:Vector2,level:int)->void:
 			draw_line(p,p-Vector2(0,h),Color("#548f35"),2.2,true)
 			draw_circle(p-Vector2(0,h),h*.34,Color("#d3df65"),true,-1,true)
 
-func _rocks(at:Vector2,scale:=1.0)->void:
-	for i in 3:
-		var p:=at+_iso(Vector2((i-1)*.20,.08*float(i%2)))*scale
-		var h:=tile_pixels*(.105+float(i%2)*.06)*scale
-		draw_colored_polygon(PackedVector2Array([p+Vector2(-h,0),p+Vector2(-h*.6,-h*.8),p+Vector2(h*.35,-h),p+Vector2(h,0),p+Vector2(0,h*.28)]),Color("#82958d"))
-		draw_colored_polygon(PackedVector2Array([p+Vector2(-h,0),p+Vector2(-h*.6,-h*.8),p+Vector2(h*.35,-h),p+Vector2(h*.16,0)]),Color("#b5c3ae"))
+func _rocks(at:Vector2,scale:=1.0,variant:=.5)->void:
+	if _scenic_models.has("terrain_rocks"):
+		var tint:=Color(.86,.88,.81).lerp(Color(1.0,.98,.91),variant)
+		draw_set_transform(at,0.0,Vector2(-1 if variant<.5 else 1,1))
+		_model("terrain_rocks",Vector2.ZERO,tile_pixels*(.28+variant*.17)*scale,tint)
+		draw_set_transform(Vector2.ZERO,0.0,Vector2.ONE)
+		return
+	var n:=2+int(variant*3.0)
+	for i in n:
+		var offset:=Vector2(sin(float(i)*2.4+variant*4.0),cos(float(i)*2.4+variant*4.0))*.22
+		var p:=at+_iso(offset)*scale
+		var h:=tile_pixels*(.09+float(posmod(i*3+int(variant*7.0),5))*.026)*scale
+		var gray:=Color("#706e5c").lerp(Color("#a6a28b"),variant*.48)
+		var left:=p+Vector2(-h*.88,0)
+		var upper_left:=p+Vector2(-h*.60,-h*.68)
+		var tip:=p+Vector2(h*.11,-h*(.82+variant*.34))
+		var upper_right:=p+Vector2(h*.65,-h*.62)
+		var right:=p+Vector2(h*.88,-h*.04)
+		var bottom:=p+Vector2(h*.11,h*.29)
+		draw_colored_polygon(PackedVector2Array([left,upper_left,tip,upper_right,right,bottom]),gray.darkened(.17))
+		draw_colored_polygon(PackedVector2Array([left,upper_left,tip,bottom]),gray.lightened(.17))
+		draw_colored_polygon(PackedVector2Array([tip,upper_right,right,bottom]),gray.darkened(.06))
+		if i%2==0:
+			draw_colored_polygon(PackedVector2Array([left,left.lerp(bottom,.6),tip.lerp(bottom,.77)]),Color("#667046"))
 
 func _footprint_at(x:int,y:int,w:int,h:int)->PackedVector2Array:
 	return PackedVector2Array([project_cell(Vector2(x-.5,y-.5)),project_cell(Vector2(x+w-.5,y-.5)),project_cell(Vector2(x+w-.5,y+h-.5)),project_cell(Vector2(x-.5,y+h-.5))])
@@ -450,7 +739,19 @@ func _building_visual(row:Dictionary,at:Vector2)->void:
 	var front:=at+Vector2(0,tile_pixels*.25*(footprint_width+footprint_height-2.0))
 	# An occupied apron exactly matches simulation footprint, no clipping
 	# or new placeable cell. Large sprites root near its visible front.
-	draw_colored_polygon(footprint,Color("#c9ae76"))
+	var apron:=PackedVector2Array()
+	for n in 4:
+		var a:=footprint[n]
+		var b:=footprint[(n+1)%4]
+		for j in 3:
+			var point:=a.lerp(b,float(j)/3.0)
+			apron.append(point.lerp(at,.035+.055*_seed_noise(int(row.x)+n,int(row.y)+j,95)))
+	if not complete or bool(row.get("upgrading",false)):
+		draw_colored_polygon(apron,Color(.58,.43,.24,.42))
+	if not complete:
+		for n in 4:
+			var edge:=footprint[n].lerp(footprint[(n+1)%4],.5)
+			draw_circle(edge.lerp(at,.18),maxf(1.1,tile_pixels*.023),Color("#b8a17a"),true,-1,true)
 	if level>1:
 		var edged:=footprint.duplicate()
 		edged.append(footprint[0])
@@ -466,8 +767,6 @@ func _building_visual(row:Dictionary,at:Vector2)->void:
 		draw_rect(bar,Color("#314237"))
 		draw_rect(Rect2(bar.position,Vector2(bar.size.x*progress,bar.size.y)),Color("#eac267"))
 		return
-	if level>1:
-		_solid_diamond(at+Vector2(0,3),Color("#d9bc83"),Color("#886b45"),1.06)
 	match kind:
 		"house","home":
 			if not _model("house",front,tile_pixels*1.62):_cottage(at,Color("#e2c08a"),Color("#397eae"),1.45)
@@ -483,11 +782,13 @@ func _building_visual(row:Dictionary,at:Vector2)->void:
 				edge.append(footprint[0])
 				draw_polyline(edge,Color("#e5c36b"),2.5,true)
 		"lumber","lumberyard","woodlot","sawmill":
-			_tree(at+_iso(Vector2(-.17,-.15)),.38)
-			for i in 3:
-				var p:=at+_iso(Vector2(.2,float(i)*.15-.12))
-				_prism(p,.16,.065,.065,Color("#b78148"))
-		"quarry","stoneworks","mine":_rocks(at)
+			if not _model("lumber",at,tile_pixels*1.02):
+				_tree(at+_iso(Vector2(-.17,-.15)),.38)
+				for i in 3:
+					var p:=at+_iso(Vector2(.2,float(i)*.15-.12))
+					_prism(p,.16,.065,.065,Color("#b78148"))
+		"quarry","stoneworks","mine":
+			if not _model("quarry",at,tile_pixels*1.02):_rocks(at)
 		"road","path":_solid_diamond(at,Color("#d6be89"),Color("#a69667"),.92)
 		"well":
 			if not _model("well",at,tile_pixels*.85):
@@ -559,28 +860,131 @@ func _sync_residents()->void:
 			var target:=Vector2(cell)+local
 			target=target.clamp(Vector2.ZERO,Vector2(grid_size-Vector2i.ONE))
 			_people_targets[id]=target
-			if not _people_positions.has(id):_people_positions[id]=target
+			if not _people_positions.has(id):
+				_people_positions[id]=target
+				_anim_phase[id]=float(id%4)*.25
+				_anim_frame[id]=id%8
+				_anim_state[id]="idle"
+				_anim_direction[id]=id%2
 	for id in _people_positions.keys():
 		if not current.has(id):
 			_people_positions.erase(id)
 			_people_targets.erase(id)
+			_anim_phase.erase(id);_anim_frame.erase(id);_anim_state.erase(id);_anim_direction.erase(id)
 	_people_rows=current
 
+func announce_completion(row:Dictionary)->void:
+	if reduced_motion:return
+	_effects.append({"position":_building_center(row),"age":0.0,"id":int(row.id)})
+	if _effects.size()>8:_effects.pop_front()
+	queue_redraw()
+
+func _draw_completion_effects()->void:
+	if reduced_motion:return
+	for item in _effects:
+		var t:=clampf(float(item.age)/.9,0.0,1.0)
+		var p:=project_cell(item.position)
+		var radius:=tile_pixels*(.25+.40*t)
+		var ring:=PackedVector2Array()
+		for i in range(25):
+			var a:=TAU*float(i)/24.0
+			ring.append(p+Vector2(cos(a)*radius,sin(a)*radius*.42))
+		draw_polyline(ring,Color(.93,.78,.40,.53*(1.0-t)),maxf(1.0,2.2*(1.0-t)),true)
+		for i in range(10):
+			var a:=TAU*float(i)/10.0+float(item.id)*.2
+			var offset:=Vector2(cos(a)*radius*.65,sin(a)*radius*.29-t*tile_pixels*.55)
+			var hue:=Color(.98,.83,.47,(1.0-t)*.83)
+			draw_circle(p+offset,maxf(.9,tile_pixels*.034*(1.0-t*.65)),hue,true,-1,true)
+
+func _motion_direction(delta:Vector2,previous:int)->int:
+	if delta.length_squared()<.0009:return previous
+	if absf(delta.y)>absf(delta.x):return 0 if delta.y>0.0 else 2
+	return 1 if delta.x>0.0 else 3
+
+func _resident_state(row:Dictionary,moving:bool)->String:
+	if moving:return "walk"
+	if not simulation_running:return "idle"
+	var job:=String(row.get("state","Idle"))
+	if job=="Guarding":return "guard"
+	if job in ["Building","Farming","Baking","Gathering","Mining","Trading","Working"]:return "work"
+	return "idle"
+
 func _process(delta:float)->void:
-	if not simulation_running or world==null or delta<=0.0:return
+	if world==null or delta<=0.0:return
 	var changed:=false
+	if not reduced_motion:
+		_visual_time=fmod(_visual_time+minf(delta,.2),120.0)
+		for i in range(_effects.size()-1,-1,-1):
+			_effects[i].age=float(_effects[i].age)+minf(delta,.2)
+			if float(_effects[i].age)>=.9:_effects.remove_at(i)
+			changed=true
+	elif not _effects.is_empty():
+		_effects.clear();changed=true
 	for id in _people_positions:
 		var p:Vector2=_people_positions[id]
 		var target:Vector2=_people_targets[id]
-		if p.distance_squared_to(target)>.0001:
-			_people_positions[id]=p.move_toward(target,minf(delta,.2)*1.8)
+		var step:=Vector2.ZERO
+		if simulation_running and p.distance_squared_to(target)>.0001:
+			var next:=p.move_toward(target,minf(delta,.2)*1.12*maxf(1.0,simulation_rate))
+			step=next-p
+			_people_positions[id]=next
+			_anim_direction[id]=_motion_direction(step,int(_anim_direction.get(id,0)))
 			changed=true
-	if changed:queue_redraw()
+		var state:=_resident_state(_people_rows[id],step.length_squared()>.000001)
+		var previous:=String(_anim_state.get(id,"idle"))
+		if state!=previous:
+			_anim_state[id]=state
+			_anim_phase[id]=0.0 if state=="walk" else float(id%3)*.18
+			changed=true
+		# Gait advances from actual rendered distance rather than real time.
+		# Work and guard advance only during their actual simulation states.
+		# Decorative idle breathing persists while paused unless reduced motion.
+		if reduced_motion:
+			_anim_frame[id]=0
+			continue
+		var phase:=float(_anim_phase.get(id,0.0))
+		if state=="walk":phase+=step.length()/.62*8.0
+		else:phase+=minf(delta,.2)*float(ANIM_FPS[state])
+		_anim_phase[id]=fmod(phase,8.0)
+		var frame:=int(_anim_phase[id])
+		if frame!=int(_anim_frame.get(id,-1)):
+			_anim_frame[id]=frame
+			changed=true
+	_draw_budget+=delta
+	if changed and _draw_budget>=1.0/30.0:
+		_draw_budget=0.0
+		queue_redraw()
+
+func _resident_role(row:Dictionary)->String:
+	var id:=int(row.get("work_id",-1))
+	if world!=null and id>=0 and id<world.buildings.size():
+		var job:Dictionary=world.buildings[id]
+		if not bool(job.complete) or bool(job.get("upgrading",false)):return "builder"
+		if job.type=="farm":return "farmer"
+		if job.type=="guard_post":return "guard"
+		if job.type in ["lumber","quarry"]:return "builder"
+	return "resident"
 
 func _resident(row:Dictionary,at:Vector2)->void:
 	var id:=int(row.get("id",0))
 	var age:=int(row.get("age",30))
-	var h:=tile_pixels*(.43 if age>=18 else .32)*(1.0+float(posmod(id*3,5)-2)*.015)
+	var h:=tile_pixels*(.48 if age>=18 else .36)*(1.0+float(posmod(id*3,5)-2)*.015)
+	var state:=String(_anim_state.get(id,"idle"))
+	var role:=_resident_role(row)
+	var role_frames:Dictionary=_role_atlases.get(role,{})
+	var shape_state:="work" if state=="guard" else state
+	var tex:Texture2D=role_frames.get(shape_state,_resident_atlases.get(state))
+	if tex!=null:
+		var direction:=clampi(int(_anim_direction.get(id,0)),0,3)
+		var frame:=clampi(int(_anim_frame.get(id,0)),0,7)
+		var factor:=h/ANIM_BODY
+		var dest:=Rect2(at-ANIM_PIVOT*factor,Vector2.ONE*ANIM_SIZE*factor)
+		var tint:Color=[Color(1,1,1),Color(.90,.96,.88),Color(.99,.95,.86),Color(.88,.95,1)][posmod(id,4)]
+		draw_texture_rect_region(tex,dest,Rect2(Vector2(frame,direction)*ANIM_SIZE,Vector2.ONE*ANIM_SIZE),tint)
+		_model_counts["villager"]=int(_model_counts.get("villager",0))+1
+		_model_counts["animated_"+state]=int(_model_counts.get("animated_"+state,0))+1
+		_model_counts["role_"+role]=int(_model_counts.get("role_"+role,0))+1
+		return
 	var key:="farmer" if String(row.get("job",""))=="farmer" and _models.has("farmer") else "villager"
 	if _models.has(key):
 		var facing:=1.0 if id%2==0 else -1.0
@@ -599,7 +1003,7 @@ func _resident(row:Dictionary,at:Vector2)->void:
 	draw_arc(at-Vector2(h*.02,h*.75),h*.20,PI,TAU,10,Color("#674a32"),2.7,true)
 
 func _draw()->void:
-	draw_rect(Rect2(Vector2.ZERO,size),Color("#b7dfb2"))
+	draw_rect(Rect2(Vector2.ZERO,size),Color("#566951"))
 	if world==null or size.x<40 or size.y<40:return
 	_update_projection()
 	_model_counts.clear()
@@ -626,6 +1030,9 @@ func _draw()->void:
 			draw_rect(bar,Color(color.r,color.g,color.b,.60))
 	var items:Array[Dictionary]=[]
 	var shadows:=_batch()
+	for item:Dictionary in _scenic_trees:
+		items.append(item)
+		_shadow(shadows,item.at,Vector2(tile_pixels*.24,tile_pixels*.08))
 	# Terrain objects correspond to actual real terrain cells.
 	for y in grid_size.y:
 		for x in grid_size.x:
@@ -634,18 +1041,26 @@ func _draw()->void:
 			if not _on_screen(at,tile_pixels*1.6):continue
 			var terrain:=_terrain(cell)
 			if terrain in ["forest","wood","woods"]:
-				items.append({"depth":at.y,"at":at,"kind":"tree","variant":_seed_noise(x,y,37)})
+				var n:=_seed_noise(x,y,37)
+				var shift:=_iso(Vector2((_seed_noise(x,y,35)-.5)*.27,(_seed_noise(x,y,36)-.5)*.27))
+				at+=shift
+				items.append({"depth":at.y,"at":at,"kind":"tree","variant":n})
 				_shadow(shadows,at,Vector2(tile_pixels*.30,tile_pixels*.105))
+				if _scenic_models.has("scrub") and n>.44:
+					var shrub:=at+_iso(Vector2(-.26,.30))
+					items.append({"depth":shrub.y,"at":shrub,"kind":"scrub","variant":n})
 			elif terrain in ["stone","rock","mountain","quarry"]:
-				items.append({"depth":at.y,"at":at,"kind":"rock"})
+				items.append({"depth":at.y,"at":at,"kind":"rock","variant":_seed_noise(x,y,77)})
 				_shadow(shadows,at,Vector2(tile_pixels*.27,tile_pixels*.09))
 	var buildings=world.get("buildings")
+	var visible_buildings:Array[Vector2]=[]
 	if buildings is Array:
 		for row in buildings:
 			if not row is Dictionary:continue
 			var at:=project_cell(_building_center(row))
 			var breadth:=maxf(float(row.width),float(row.height))
 			if not _on_screen(at,tile_pixels*2.1):continue
+			visible_buildings.append(at)
 			items.append({"depth":at.y+tile_pixels*.25*(float(row.width)+float(row.height)-2.0),"at":at,"kind":"building","row":row})
 			_shadow(shadows,at,Vector2(tile_pixels*.40,tile_pixels*.13)*breadth)
 	for id in _people_positions:
@@ -658,8 +1073,20 @@ func _draw()->void:
 	for item:Dictionary in items:
 		var at:Vector2=item.at
 		match String(item.kind):
-			"tree":_tree(at,float(item.variant))
-			"rock":_rocks(at,.8)
+			"tree":
+				var fade:=1.0
+				for position:Vector2 in visible_buildings:
+					var cover:=at-position
+					if absf(cover.x)<tile_pixels*.42 and cover.y>tile_pixels*.04 and cover.y<tile_pixels*.78:
+						fade=.58;break
+				if selected_building_id>=0 or (build_mode and _inside(preview_cell)):
+					var focus:=project_cell(Vector2(selected_cell))
+					var difference:=at-focus
+					if absf(difference.x)<tile_pixels*.60 and difference.y>0.0 and difference.y<tile_pixels*1.0:fade=.32
+				_tree(at,float(item.variant),fade)
+			"scenic_tree":_tree(at,float(item.variant),.85,true)
+			"rock":_rocks(at,.90,float(item.variant))
+			"scrub":_model("scrub",at,tile_pixels*(.18+float(item.variant)*.10),Color(.88,.92,.82))
 			"building":
 				_building_visual(item.row,at)
 				var id:=int(item.row.get("id",-1))
@@ -669,7 +1096,9 @@ func _draw()->void:
 				if id==selected_building_id:
 					draw_arc(at,tile_pixels*.34,0,TAU,30,Color("#ffe082"),2.7,true)
 			"person":_resident(item.row,at)
-	_render_stats.entity_count=items.size()
+	_draw_completion_effects()
+	_render_stats.scenic_entities=_scenic_trees.size()
+	_render_stats.entity_count=items.size()-_scenic_trees.size()
 	_render_stats.shadow_triangles=shadows.indices.size()/3
 	_render_stats.model_keys=_model_counts.duplicate()
 	# Selected tile location is still visually obvious above geometry.
