@@ -1,0 +1,1 @@
+Licensed typography: Lora Bold and Lato Regular, SIL Open Font License 1.1. Copied unmodified from the installed free font distribution; original copyright and licenses are included as the corresponding OFL text files. No commercial or online font dependency.

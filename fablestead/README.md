@@ -1,0 +1,9 @@
+# Fablestead prototype
+
+A high-fantasy isometric village simulation, separate from Little Blacksmith and Crownfall. Approved concept focuses on autonomous named villagers, policy governance, seasons, configurable economy and eventual kingdom scale. This first prototype tests the loop with a small village, not a complete game.
+
+Open this project directory with Godot 4.8 and run the scene. Use pause / 1× / 4×, select a resident, inspect family, adjust ration/tax/priority policies, trade at the market, choose economy and difficulty at new seed, and use the three local save slots. Start small and prepare for winter.
+
+The separate Android preview package is com.slavs109.fablestead. Stable internal test signer; version code 1. No ads/network dependencies. This build is not a commercial release. Prototype art is private owner-supplied draft material pending redistribution clearance; the public code project can run using labelled original geometry fallback when draft sprites are absent. The owner-only prototype source bundle includes the exact draft sprites and provenance. Fonts Lato and Lora are SIL OFL 1.1 with licenses. No signing secrets in the repo.
+
+See GAME_DESIGN.md and TEST_REPORT.md for actual verified scope and limitations, and docs/REFERENCE_REVIEW.md for original development targets.
