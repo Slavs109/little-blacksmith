@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "project": "Fablestead",
+  "standard_commit": "c1edcb25672cb47a956dc6f71576950ceb77ed63",
+  "stage": "prototype",
+  "work": [
+    {
+      "id": "stage-routing",
+      "owner": "producer",
+      "status": "tested",
+      "acceptance": "Concept passes using actual approval, prototype/release remain gated",
+      "evidence": "game-workflow.json; .studio/check-adoption.py"
+    },
+    {
+      "id": "resource-routing",
+      "owner": "technical director",
+      "status": "tested",
+      "acceptance": "Native-first project profile and Claude/Codex parity",
+      "evidence": ".studio/resource-router.py --check; --task all"
+    },
+    {
+      "id": "visual-dna",
+      "owner": "art director",
+      "status": "implemented",
+      "acceptance": "Approved paper-craft context and golden scene specification; owner sample approval pending",
+      "evidence": "docs/ART_BIBLE.md"
+    },
+    {
+      "id": "asset-passports",
+      "owner": "asset librarian",
+      "status": "tested",
+      "acceptance": "Every current art key has rights and fallback; no claim of production clearance",
+      "evidence": "docs/ASSET_PASSPORTS.json; .studio/check-adoption.py"
+    },
+    {
+      "id": "motion-pilot",
+      "owner": "animation director",
+      "status": "tested",
+      "acceptance": "Bounded native motion, actual transition checks and reduced motion; no pretend 3D rig",
+      "evidence": "89 headless + 245 matched rendered checks, TEST_REPORT.md; independent keep"
+    },
+    {
+      "id": "persona-playtesting",
+      "owner": "QA director",
+      "status": "tested",
+      "acceptance": "Reproducible isolated persona tests, not a substitute for enjoyment",
+      "evidence": "10,602 checks on source and exact package, tests/persona_test.gd and TEST_REPORT.md"
+    },
+    {
+      "id": "phone-stage",
+      "owner": "release engineer",
+      "status": "planned",
+      "acceptance": "Installed signed APK, actual Android controls, visual, frame time/PSS/thermal and required Maestro evidence",
+      "evidence": "unavailable Android hardware/emulator"
+    },
+    {
+      "id": "human-prototype",
+      "owner": "player advocate",
+      "status": "planned",
+      "acceptance": "Human feedback on first five minutes and explicit approval to progress to vertical slice",
+      "evidence": "pending owner playtest"
+    },
+    {
+      "id": "production-assets",
+      "owner": "art director",
+      "status": "planned",
+      "acceptance": "Approved golden in-game asset and motion slice; provenance clearance; no mass production before approval",
+      "evidence": "locked by stage"
+    },
+    {
+      "id": "public-release",
+      "owner": "release engineer",
+      "status": "planned",
+      "acceptance": "Exact-artifact passport all verified, production signing, legal rights, owner release approval",
+      "evidence": "locked by stage"
+    },
+    {
+      "id": "source-package-validation",
+      "owner": "QA/release",
+      "status": "tested",
+      "acceptance": "Actual exact signed package CRC/signature, fixtures and native extracted-runtime tests",
+      "evidence": "18,186 source and 18,072 packed; TEST_REPORT.md"
+    }
+  ]
+}

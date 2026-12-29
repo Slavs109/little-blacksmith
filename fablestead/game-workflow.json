@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "stages": {
+    "concept": {
+      "evidence": {
+        "design": "GAME_DESIGN.md",
+        "references": "docs/REFERENCE_REVIEW.md"
+      },
+      "owner_approval": "Approve and begin",
+      "passed_commit": "1240f02a2e30b745b4ac2b9ba108162416cef5b6"
+    },
+    "prototype": {
+      "evidence": {
+        "build": "README.md"
+      }
+    }
+  }
+}

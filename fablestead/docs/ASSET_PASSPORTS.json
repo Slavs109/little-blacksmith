@@ -1,0 +1,159 @@
+{
+  "schema_version": 1,
+  "project": "Fablestead",
+  "art_direction": "approved isometric paper-craft",
+  "review_status": "prototype; exact owner-approved vertical slice pending",
+  "records": [
+    {
+      "asset_id": "house",
+      "source": "owner-only existing draft sprite crop",
+      "type": "2D texture",
+      "rig_family": "none; static art",
+      "rights": "owner-only preview; public redistribution not verified",
+      "public_fallback": "original Godot geometry",
+      "status": "native imported and validated in 0.2; production approval pending"
+    },
+    {
+      "asset_id": "farm",
+      "source": "owner-only existing draft sprite crop",
+      "type": "2D texture",
+      "rig_family": "none; static art",
+      "rights": "owner-only preview; public redistribution not verified",
+      "public_fallback": "original Godot geometry",
+      "status": "native imported and validated in 0.2; production approval pending"
+    },
+    {
+      "asset_id": "workshop",
+      "source": "owner-only existing draft sprite crop",
+      "type": "2D texture",
+      "rig_family": "none; static art",
+      "rights": "owner-only preview; public redistribution not verified",
+      "public_fallback": "original Godot geometry",
+      "status": "native imported and validated in 0.2; production approval pending"
+    },
+    {
+      "asset_id": "tree",
+      "source": "owner-only existing draft sprite crop",
+      "type": "2D texture",
+      "rig_family": "none; static art",
+      "rights": "owner-only preview; public redistribution not verified",
+      "public_fallback": "original Godot geometry",
+      "status": "native imported and validated in 0.2; production approval pending"
+    },
+    {
+      "asset_id": "villager",
+      "source": "owner-only existing draft sprite crop",
+      "type": "2D texture",
+      "rig_family": "none; static art",
+      "rights": "owner-only preview; public redistribution not verified",
+      "public_fallback": "original Godot geometry",
+      "status": "native imported and validated in 0.2; production approval pending"
+    },
+    {
+      "asset_id": "farmer",
+      "source": "owner-only existing draft sprite crop",
+      "type": "2D texture",
+      "rig_family": "none; static art",
+      "rights": "owner-only preview; public redistribution not verified",
+      "public_fallback": "original Godot geometry",
+      "status": "native imported and validated in 0.2; production approval pending"
+    },
+    {
+      "asset_id": "granary",
+      "source": "owner-only existing draft sprite crop",
+      "type": "2D texture",
+      "rig_family": "none; static art",
+      "rights": "owner-only preview; public redistribution not verified",
+      "public_fallback": "original Godot geometry",
+      "status": "native imported and validated in 0.2; production approval pending"
+    },
+    {
+      "asset_id": "fountain",
+      "source": "owner-only existing draft sprite crop",
+      "type": "2D texture",
+      "rig_family": "none; static art",
+      "rights": "owner-only preview; public redistribution not verified",
+      "public_fallback": "original Godot geometry",
+      "status": "native imported and validated in 0.2; production approval pending"
+    },
+    {
+      "asset_id": "bridge",
+      "source": "owner-only existing draft sprite crop",
+      "type": "2D texture",
+      "rig_family": "none; static art",
+      "rights": "owner-only preview; public redistribution not verified",
+      "public_fallback": "original Godot geometry",
+      "status": "native imported and validated in 0.2; production approval pending"
+    },
+    {
+      "asset_id": "market",
+      "source": "owner-only existing draft sprite crop",
+      "type": "2D texture",
+      "rig_family": "none; static art",
+      "rights": "owner-only preview; public redistribution not verified",
+      "public_fallback": "original Godot geometry",
+      "status": "native imported and validated in 0.2; production approval pending"
+    },
+    {
+      "asset_id": "merchant",
+      "source": "owner-only existing draft sprite crop",
+      "type": "2D texture",
+      "rig_family": "none; static art",
+      "rights": "owner-only preview; public redistribution not verified",
+      "public_fallback": "original Godot geometry",
+      "status": "native imported and validated in 0.2; production approval pending"
+    },
+    {
+      "asset_id": "woodcutter",
+      "source": "owner-only existing draft sprite crop",
+      "type": "2D texture",
+      "rig_family": "none; static art",
+      "rights": "owner-only preview; public redistribution not verified",
+      "public_fallback": "original Godot geometry",
+      "status": "native imported and validated in 0.2; production approval pending"
+    },
+    {
+      "asset_id": "camp",
+      "source": "owner-only existing draft sprite crop",
+      "type": "2D texture",
+      "rig_family": "none; static art",
+      "rights": "owner-only preview; public redistribution not verified",
+      "public_fallback": "original Godot geometry",
+      "status": "native imported and validated in 0.2; production approval pending"
+    },
+    {
+      "asset_id": "well",
+      "source": "owner-only existing draft sprite crop",
+      "type": "2D texture",
+      "rig_family": "none; static art",
+      "rights": "owner-only preview; public redistribution not verified",
+      "public_fallback": "original Godot geometry",
+      "status": "native imported and validated in 0.2; production approval pending"
+    },
+    {
+      "asset_id": "Lato-Regular",
+      "type": "font",
+      "rights": "SIL OFL 1.1; see assets/fonts/Lato-OFL.txt",
+      "status": "packaged and validated"
+    },
+    {
+      "asset_id": "Lora-Bold",
+      "type": "font",
+      "rights": "SIL OFL 1.1; see assets/fonts/Lora-OFL.txt",
+      "status": "packaged and validated"
+    },
+    {
+      "asset_id": "village_audio",
+      "type": "original procedural PCM",
+      "rights": "original studio code, no external recordings",
+      "status": "75 native waveform and settings checks in 0.2; phone listening pending"
+    }
+  ],
+  "compatibility": {
+    "engine": "Godot 4.8",
+    "renderer": "Compatibility",
+    "rig": "not skeletal",
+    "mobile_evidence": "not yet measured",
+    "asset_lab": "native scene and screenshot regression; no stand-alone gym claimed"
+  }
+}

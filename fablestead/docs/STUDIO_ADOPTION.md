@@ -1,0 +1,10 @@
+# Fablestead studio adoption
+Pinned shared standards: `Slavs109/android-build-tools@c1edcb25672cb47a956dc6f71576950ceb77ed63` (evidence-backed studio delivery). This applies to the existing Fablestead project, not Blacksmith or Crownfall. Approved art direction overrides generic 3D provisions.
+## Executable adoption
+- Run `python3 .studio/resource-router.py --check` and `--task all`: native-first Godot routing, source pins and identical Codex/Claude skills. Candidate resources are not installed or Android verified.
+- Run `python3 .studio/scripts/game-workflow.py status`. Concept approved by owner's exact "Approve and begin"; design and reference evidence at verified 0.2 source. Prototype still needs actual human playtest and explicit approval, so later stages locked. Reversible motion and UI readability experiments are appropriate; no mass-producing sprites.
+- Use `bash .studio/run-checks.sh` to import and run isolated deterministic source tests. It checks actual native scene and save migration, not physical phone. Adopt independent playtest personas and actual camera evidence; compare exact baseline.
+- Asset passports and art bible distinguish tested imports from approved production art, private draft artwork from shared public original code. Existing test scene is the asset lab pilot; no claimed skeletal library or art-CI installation.
+- Use the exact-artifact release passport template and validator for candidates. Preview/deferred gates and P0/P1 findings block production. A prior stable internal certificate is not a production signer claim. No public release of uncleared artwork.
+## Bounded pilot acceptance
+Keep approved paper-craft, exact sim/save/controls, true native motion/readability only, with reduced-motion fallback and independent review. Run prior source regression as well as new deterministic pilot/persona tests; capture matched camera and timing where available. Only source/test/asset documentation that is actually verified may be marked tested. Native test evidence is never substitute for owner enjoyment or on-device performance. Track new gaps in IMPLEMENTATION_TRACKER.json.

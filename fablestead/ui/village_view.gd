@@ -9,6 +9,14 @@ const ART_DIR := "res://assets/studio/"
 const ART_KEYS := ["house","farm","workshop","tree","villager","farmer","granary","fountain","bridge","market","merchant","woodcutter","camp","well"]
 const WORK_TYPES := {"farmer":"farm","woodcutter":"lumber","artisan":"workshop","merchant":"market","miller":"mill"}
 const WORK_STATES := ["Farming","Tending stores","Gathering wood","Crafting","Trading","Foraging","Gathering","Gathering supplies","Milling grain","Gathering sticks"]
+# Presentation-only locomotion. Distances are map tiles, time is visual
+# seconds (scaled by the existing 1×/4× controls). No new sim rule or rig.
+const WALK_SPEED := 1.65
+const WALK_ACCEL := 4.6
+const WALK_BRAKE := 5.8
+const MOTION_STEP := 1.0/60.0
+const ARRIVAL_EPS := .008
+const MAX_LABEL_OFFSET := 82.0
 const SEASON_GRASS := {"Spring":[Color("#9eaf73"),Color("#aab77d"),Color("#a4b479")],"Summer":[Color("#839d60"),Color("#94a96b"),Color("#8aa163")],"Autumn":[Color("#b6a06d"),Color("#c4b17b"),Color("#b5ad77")],"Winter":[Color("#dce3df"),Color("#ccd9d7"),Color("#d4dedb")]}
 var sim
 var selected_id := 0
@@ -17,6 +25,12 @@ var language := "en"
 var _textures := {}
 var _locations := {}
 var _targets := {}
+var _motion := {} # id -> speed, travel phase, route, mode; never persisted
+var _route_grid: AStarGrid2D
+var _route_key := ""
+var _label_rects: Array[Dictionary] = []
+var _hidden_label_count := 0
+var _label_requests: Array[Dictionary] = []
 var _hits: Array[Dictionary] = []
 var _bounds := Vector2i(24,20)
 var zoom := 1.0
@@ -60,6 +74,9 @@ func set_simulation(value) -> void:
 	_displayed_seed = int(sim.seed)
 	_locations.clear()
 	_targets.clear()
+	_motion.clear()
+	_route_grid=null
+	_route_key=""
 	_sites.clear()
 	selected_building=-1
 	selected_site=""
@@ -80,12 +97,14 @@ func sync_people(reset := false) -> void:
 	if sim == null:
 		return
 	_sync_bounds()
+	var routes_changed:=_refresh_route_grid()
 	var valid := {}
 	for v: Dictionary in sim.villagers:
 		var id := int(v.id)
 		if not bool(v.alive):
 			_locations.erase(id)
 			_targets.erase(id)
+			_motion.erase(id)
 			continue
 		valid[id] = true
 		var home := Vector2(float(v.get("home_x",1)),float(v.get("home_y",1)))
@@ -117,13 +136,31 @@ func sync_people(reset := false) -> void:
 			theta+=float(sim.day%7)*.2
 			radius+=.2
 		target+=Vector2(cos(theta),sin(theta))*radius+Vector2(.28,.35)
+		# Clamp the decorative standing point to the playable grid. Its work
+		# identity is still determined solely by the simulation.
+		target=_clear_standing_point(target)
+		var old_target:Vector2=_targets.get(id,Vector2.INF)
 		_targets[id]=target
 		if reset or not _locations.has(id):
-			_locations[id]=home+Vector2(cos(theta),sin(theta))*radius+Vector2(.28,.35)
+			_locations[id]=_clear_standing_point(home+Vector2(cos(theta),sin(theta))*radius+Vector2(.28,.35))
+			_motion[id]={"speed":0.0,"phase":float(id)*.93,"route":[],"mode":"idle","goal_mode":"idle","direction":Vector2.ZERO,"transition":0.0}
+		var m:Dictionary=_motion[id]
+		m.goal_mode="work" if v.state in WORK_STATES else "idle"
+		if reset or routes_changed or not old_target.is_finite() or old_target.distance_squared_to(target)>.0004:
+			m.route=_route_between(_locations[id],target)
+			if (_locations[id] as Vector2).distance_to(target)<=ARRIVAL_EPS:
+				m.speed=0.0
+				m.mode=m.goal_mode
+			else:
+				m.mode="walk"
+			m.transition=0.0
+		elif (m.route as Array).is_empty():
+			m.mode=m.goal_mode
 	for id in _locations.keys():
 		if not valid.has(id):
 			_locations.erase(id)
 			_targets.erase(id)
+			_motion.erase(id)
 	queue_redraw()
 
 func _sync_bounds() -> void:
@@ -187,21 +224,160 @@ func _clamp_pan() -> void:
 	pan+=size*.5-_project(bounded)
 	_fit()
 
+## Native bounded A* is a visual itinerary only. Actual work, arrivals,
+## housing, production and collision rules belong to the deterministic sim.
+## Rebuild only when real plot types/coordinates change, never each frame.
+func _refresh_route_grid() -> bool:
+	var key:PackedStringArray=[]
+	key.append(str(_bounds))
+	for b:Dictionary in sim.buildings:
+		if not String(b.type) in ["road","discovery"]:
+			key.append("%d:%d:%d:%s"%[int(b.id),int(b.x),int(b.y),String(b.type)])
+	var signature:="|".join(key)
+	if signature==_route_key and _route_grid!=null:return false
+	_route_key=signature
+	# Existing prototype maps are bounded; a pathological legacy fixture
+	# retains direct presentation motion rather than allocating a giant grid.
+	if _bounds.x*_bounds.y>3200:
+		_route_grid=null
+		return true
+	_route_grid=AStarGrid2D.new()
+	_route_grid.region=Rect2i(Vector2i.ZERO,_bounds)
+	_route_grid.cell_size=Vector2.ONE
+	_route_grid.diagonal_mode=AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	_route_grid.update()
+	for b:Dictionary in sim.buildings:
+		var p:=Vector2i(int(b.x),int(b.y))
+		if not String(b.type) in ["road","discovery"] and _route_grid.is_in_boundsv(p):
+			_route_grid.set_point_solid(p,true)
+	return true
+
+func _nearest_clear_cell(at:Vector2)->Vector2i:
+	var start:=Vector2i(clampi(roundi(at.x),0,_bounds.x-1),clampi(roundi(at.y),0,_bounds.y-1))
+	if _route_grid==null or not _route_grid.is_point_solid(start):return start
+	var best:=start
+	var distance:=INF
+	# Stable row-major tie break, at most 25 samples.
+	for y in range(-2,3):
+		for x in range(-2,3):
+			var cell:=start+Vector2i(x,y)
+			if not _route_grid.is_in_boundsv(cell) or _route_grid.is_point_solid(cell):continue
+			var d:=at.distance_squared_to(Vector2(cell))
+			if d<distance:
+				best=cell
+				distance=d
+	return best
+
+func _clear_standing_point(at:Vector2)->Vector2:
+	var p:=Vector2(clampf(at.x,0,float(_bounds.x-1)),clampf(at.y,0,float(_bounds.y-1)))
+	if _route_grid==null:return p
+	var rounded:=Vector2i(p.round())
+	if not _route_grid.is_point_solid(rounded):return p
+	var cell:=_nearest_clear_cell(p)
+	return Vector2(cell) if not _route_grid.is_point_solid(cell) else p
+
+func _route_between(from:Vector2,goal:Vector2)->Array[Vector2]:
+	var route:Array[Vector2]=[]
+	if from.distance_to(goal)<=ARRIVAL_EPS:return route
+	if _route_grid!=null:
+		var start:=_nearest_clear_cell(from)
+		var finish:=_nearest_clear_cell(goal)
+		if not _route_grid.is_point_solid(start) and not _route_grid.is_point_solid(finish):
+			var cells:=_route_grid.get_id_path(start,finish,false)
+			if not cells.is_empty():
+				# Keep the path's first cell when recovering a sprite spawned
+				# inside a newly built plot. Normal open-cell starts stay smooth.
+				if from.distance_to(Vector2(start))>.75:route.append(Vector2(start))
+				for i in range(1,cells.size()):
+					route.append(Vector2(cells[i]))
+	# The final standing point retains each individual offset. If native A*
+	# returns no path, keep visual progress rather than changing real work.
+	if route.is_empty() or route[-1].distance_to(goal)>ARRIVAL_EPS:
+		route.append(goal)
+	return route
+
 func _process(delta: float) -> void:
-	if sim==null or time_speed==0:
+	if sim==null or time_speed==0 or not is_finite(delta) or delta<=0.0:
 		return
-	_phase=fmod(_phase+delta*7.0,TAU)
+	var elapsed:=minf(delta,.5)*float(time_speed)
 	var moved:=false
-	var stride:=float(time_speed)*1.65
-	for id in _targets:
-		if _locations.has(id):
-			var old: Vector2=_locations[id]
-			var destination: Vector2=_targets[id]
-			if old.distance_squared_to(destination)>.00001:
-				_locations[id]=old.move_toward(destination,delta*stride)
-				moved=true
-	if moved:
-		queue_redraw()
+	# Fixed-sized integration steps also make 30/60 Hz replays comparable.
+	while elapsed>0.000001:
+		var dt:=minf(elapsed,MOTION_STEP)
+		elapsed-=dt
+		_phase=fmod(_phase+dt*2.5,TAU)
+		for id in _motion:
+			if not _locations.has(id):continue
+			var m:Dictionary=_motion[id]
+			var route:Array=m.route
+			var pos:Vector2=_locations[id]
+			# Never snap near a waypoint before integrating movement: that
+			# introduced an extra displacement beyond the speed cap.
+			while not route.is_empty() and pos.distance_to(route[0])<=.000001:
+				route.pop_front()
+			if route.is_empty():
+				if m.speed>0.0:moved=true
+				m.speed=0.0
+				if m.mode!=m.goal_mode:
+					m.mode=m.goal_mode
+					m.transition=0.0
+					moved=true
+				var old_transition:=float(m.transition)
+				m.transition=move_toward(old_transition,1.0,dt*5.0)
+				if old_transition!=float(m.transition) and not reduced_motion:moved=true
+				_locations[id]=pos
+				continue
+			var remain:=pos.distance_to(route[0])
+			for i in range(1,route.size()):remain+=(route[i-1] as Vector2).distance_to(route[i])
+			# Brake slightly before the continuous stopping-distance bound, then
+			# ease into the final stance rather than clipping a fast last frame.
+			var desired:=minf(WALK_SPEED,minf(.85*sqrt(2.0*WALK_BRAKE*remain),5.5*remain))
+			var old_speed:=float(m.speed)
+			var next_speed:=move_toward(old_speed,desired,dt*(WALK_ACCEL if desired>old_speed else WALK_BRAKE))
+			var travel:=minf(remain,(old_speed+next_speed)*.5*dt)
+			if remain<=ARRIVAL_EPS and next_speed<=.10:
+				travel=remain # final sub-centimetre presentation settle only
+			var left:=travel
+			while left>0.000001 and not route.is_empty():
+				var to:Vector2=route[0]
+				var direction:=pos.direction_to(to)
+				var segment:=pos.distance_to(to)
+				m.direction=direction
+				if segment<=left:
+					pos=route.pop_front()
+					left-=segment
+				else:
+					pos+=direction*left
+					left=0.0
+			_locations[id]=pos
+			m.phase=fmod(float(m.phase)+(travel-left)*TAU/.90,TAU)
+			m.speed=0.0 if route.is_empty() else next_speed
+			var mode:String=m.goal_mode if route.is_empty() else "walk"
+			if mode!=m.mode:
+				m.mode=mode
+				m.transition=0.0
+			m.transition=move_toward(float(m.transition),1.0,dt*5.0)
+			moved=true
+	if moved:queue_redraw()
+
+func _motion_mode(id:int)->String:
+	var m:Dictionary=_motion.get(id,{})
+	return String(m.get("mode","idle"))
+
+func _motion_pose(id:int)->Dictionary:
+	var m:Dictionary=_motion.get(id,{})
+	var mode:=String(m.get("mode","idle"))
+	var speed:=clampf(float(m.get("speed",0.0))/WALK_SPEED,0.0,1.0)
+	if reduced_motion or time_speed==0:
+		return {"bob":0.0,"tilt":0.0,"mode":mode}
+	# These are modest, pivoted paper cutout poses. Do not imply an
+	# anatomical articulated gait or a new authored multi-frame sprite.
+	var phase:=float(m.get("phase",0.0))
+	var direction:Vector2=m.get("direction",Vector2.ZERO)
+	var side:=signf(direction.x-direction.y)
+	var bob:=sin(phase)*sin(phase)*1.8*speed if mode=="walk" else 0.0
+	var tilt:=side*(.028+.018*sin(phase))*speed if mode=="walk" else (.025*float(m.get("transition",1.0)) if mode=="work" else 0.0)
+	return {"bob":bob,"tilt":tilt,"mode":mode}
 
 func _project(p: Vector2) -> Vector2:
 	return _origin+Vector2((p.x-p.y)*_tw*.5,(p.x+p.y)*_tw*.25)
@@ -254,13 +430,81 @@ func _sprite(key: String,at: Vector2,height: float,tint:=Color.WHITE) -> bool:
 	draw_texture_rect(tex,Rect2(at-Vector2(width*.5,height),Vector2(width,height)),false,tint)
 	return true
 
-func _caption(text: String,at: Vector2,small := false) -> void:
+func _request_label(id:String,text:String,at:Vector2,priority:int,important:=false)->void:
+	if not _on_screen(at,18):return
+	_label_requests.append({"id":id,"text":text,"anchor":at,"priority":priority,"important":important})
+
+func _layout_labels(requests:Array[Dictionary],viewport:Vector2)->Array[Dictionary]:
+	var rows:=requests.duplicate()
+	rows.sort_custom(func(a,b):
+		if int(a.priority)==int(b.priority):return String(a.id)<String(b.id)
+		return int(a.priority)>int(b.priority)
+	)
+	var result:Array[Dictionary]=[]
 	var font:=ThemeDB.fallback_font
-	var fsize:=12 if small else 15
-	var w:=font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,fsize).x+12.0
-	var rect:=Rect2(at-Vector2(w*.5,0),Vector2(w,float(fsize)+7))
-	draw_rect(rect,Color(0.20,0.25,0.20,.86))
-	draw_string(font,rect.position+Vector2(6,fsize+1),text,HORIZONTAL_ALIGNMENT_LEFT,-1,fsize,Color("#fff2d8"))
+	for row:Dictionary in rows:
+		var fsize:=14 if bool(row.important) else 12
+		var text:=String(row.text).replace("\n"," ")
+		var max_width:=maxf(20.0,viewport.x-12)
+		var w:=font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,fsize).x+12.0
+		if w>max_width:
+			while text.length()>1 and font.get_string_size(text+"…",HORIZONTAL_ALIGNMENT_LEFT,-1,fsize).x+12.0>max_width:
+				text=text.left(text.length()-1)
+			text+="…"
+			w=font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,fsize).x+12.0
+		var h:=float(fsize)+7.0
+		var anchor:Vector2=row.anchor
+		var desired:=anchor-Vector2(w*.5,0)
+		var offsets:Array[Vector2]=[Vector2.ZERO,Vector2(0,h+4),Vector2(0,-h-4),Vector2(w*.45+8,0),Vector2(-w*.45-8,0),Vector2(w*.45+8,h+4),Vector2(-w*.45-8,h+4),Vector2(w*.45+8,-h-4),Vector2(-w*.45-8,-h-4),Vector2(0,2*h+8),Vector2(0,-2*h-8)]
+		# Selected labels are allocated first. Lower-priority labels can be
+		# omitted if every nearby slot is occupied; tap/inspect remains.
+		for offset in offsets:
+			if offset.length()>MAX_LABEL_OFFSET:continue
+			var p:=desired+offset
+			p.x=clampf(p.x,4.0,maxf(4.0,viewport.x-w-4))
+			p.y=clampf(p.y,4.0,maxf(4.0,viewport.y-h-4))
+			if p.distance_to(desired)>MAX_LABEL_OFFSET:continue
+			var rect:=Rect2(p,Vector2(w,h))
+			if rect.end.x>viewport.x-3 or rect.end.y>viewport.y-3:continue
+			var clear:=true
+			for prior:Dictionary in result:
+				if rect.grow(2.0).intersects(prior.rect):
+					clear=false
+					break
+			if clear:
+				result.append({"id":row.id,"text":text,"rect":rect,"anchor":anchor,"desired":desired,"font_size":fsize,"priority":row.priority,"important":row.important})
+				break
+	return result
+
+func _draw_labels()->void:
+	_label_rects=_layout_labels(_label_requests,size)
+	_hidden_label_count=_label_requests.size()-_label_rects.size()
+	var font:=ThemeDB.fallback_font
+	# Leader lines are kept behind labels and bounded to the local displacement.
+	for label:Dictionary in _label_rects:
+		var rect:Rect2=label.rect
+		var desired:Vector2=label.desired
+		if rect.position.distance_to(desired)>7.0:
+			var anchor:Vector2=label.anchor
+			var endpoint:=Vector2(clampf(anchor.x,rect.position.x,rect.end.x),clampf(anchor.y,rect.position.y,rect.end.y))
+			draw_line(anchor,endpoint,Color(.18,.24,.17,.65),1.0,true)
+	for label:Dictionary in _label_rects:
+		var rect:Rect2=label.rect
+		var fsize:=int(label.font_size)
+		draw_rect(rect,Color(.20,.25,.20,.92))
+		if bool(label.important):
+			draw_rect(rect,Color("#e9ce8b"),false,1.0)
+		draw_string(font,rect.position+Vector2(6,fsize+1),String(label.text),HORIZONTAL_ALIGNMENT_LEFT,-1,fsize,Color("#fff2d8"))
+
+func _selected_caption(v:Dictionary)->String:
+	var id:=int(v.id)
+	var mode:=_motion_mode(id)
+	if mode=="walk":
+		return String(v.name)+" · "+("En camino" if language=="es" else "Walking")
+	var state:=String(v.state)
+	if language=="es":
+		state=String({"Farming":"Cultivando","Foraging":"Recolectando","Gathering sticks":"Recolectando ramas","Milling grain":"Moliendo grano","Gathering wood":"Leñando","Crafting":"Fabricando","Trading":"Comerciando","Tending stores":"Cuidando reservas","Playing":"Jugando","Eating":"Comiendo","Sleeping":"Durmiendo","At home":"En casa","Recovering":"Recuperándose","Resting":"Descansando"}.get(state,state))
+	return String(v.name)+" · "+state
 
 func _building_key(kind: String) -> String:
 	match kind:
@@ -357,8 +601,9 @@ func _draw_person(v: Dictionary,at: Vector2,tint: Color) -> void:
 	var id:=int(v.id)
 	var child:=int(v.age)<18
 	var h:=_tw*(.67 if not child else .50)
-	var moving: bool=_targets.has(id) and (_locations[id] as Vector2).distance_squared_to(_targets[id])>.01
-	var bob:=absf(sin(_phase+float(id)*1.1))*2.0 if moving and time_speed>0 and not reduced_motion else 0.0
+	var pose:=_motion_pose(id)
+	var bob:=float(pose.bob)
+	var tilt:=float(pose.tilt)
 	var key: String="farmer" if v.job=="farmer" else "villager"
 	if v.job=="merchant" and _textures.has("merchant"): key="merchant"
 	if v.job=="woodcutter" and _textures.has("woodcutter"): key="woodcutter"
@@ -366,9 +611,12 @@ func _draw_person(v: Dictionary,at: Vector2,tint: Color) -> void:
 	if id==selected_id:
 		draw_arc(at, h*.39,0,TAU,32,Color("#f4d18a"),2.5,true)
 		draw_arc(at,h*.43,0,TAU,32,Color("#49664a"),1.0,true)
-	if not _sprite(key,at-Vector2(0,bob),h,tint):
-		draw_circle(at-Vector2(0,h*.70+bob),h*.15,Color("#f2d5ab"),true,-1,true)
-		draw_rect(Rect2(at-Vector2(h*.18,h*.55+bob),Vector2(h*.36,h*.48)),Color("#8a9a69"))
+	# Pivot about the actual foot point, preserving the shadow and touch hit.
+	draw_set_transform(at-Vector2(0,bob),tilt,Vector2.ONE)
+	if not _sprite(key,Vector2.ZERO,h,tint):
+		draw_circle(-Vector2(0,h*.70),h*.15,Color("#f2d5ab"),true,-1,true)
+		draw_rect(Rect2(-Vector2(h*.18,h*.55),Vector2(h*.36,h*.48)),Color("#8a9a69"))
+	draw_set_transform(Vector2.ZERO,0.0,Vector2.ONE)
 	_hits.append({"id":id,"point":at-Vector2(0,h*.43),"radius":maxf(18.0,h*.47)})
 
 func _draw() -> void:
@@ -379,6 +627,9 @@ func _draw() -> void:
 	_hits.clear()
 	_building_hits.clear()
 	_site_hits.clear()
+	_label_requests.clear()
+	_label_rects.clear()
+	_hidden_label_count=0
 	var palette: Array=SEASON_GRASS.get(sim.season,SEASON_GRASS.Spring)
 	var dim:=Color(.81,.86,.94) if float(sim.hour)<7 or float(sim.hour)>=20 else Color.WHITE
 	var first:=_project(Vector2.ZERO)
@@ -443,7 +694,7 @@ func _draw() -> void:
 		if active:
 			var plot_title:=String(site.title)
 			if language=="es":plot_title=String({"house":"Casa","farm":"Campo","lumber":"Bosque","workshop":"Taller","market":"Mercado","granary":"Granero","mill":"Molino","well":"Pozo","road":"Camino","scout":"Explorar"}.get(String(site.type),plot_title))
-			_caption(plot_title,p+Vector2(0,-_tw*.35),true)
+			_request_label("site_"+String(site.id),plot_title,p+Vector2(0,-_tw*.35),90,true)
 	var items:Array[Dictionary]=[]
 	# Sparse woodland with no obscuring trees directly around camp/worksites.
 	for y in range(region.position.y,region.end.y):
@@ -468,8 +719,6 @@ func _draw() -> void:
 		var at:=_project(_locations[id])
 		if _on_screen(at,_tw):items.append({"depth":at.y+.1,"kind":"person","at":at,"row":v})
 	items.sort_custom(func(a,b):return float(a.depth)<float(b.depth))
-	var labels:Array[Dictionary]=[]
-	var selected_label:Dictionary={}
 	for item:Dictionary in items:
 		match item.kind:
 			"tree":
@@ -480,16 +729,14 @@ func _draw() -> void:
 				if item.row.type!="house" or int(item.row.id)==selected_building or _level(item.row)>1:
 					var label:=_building_name(item.row)
 					if _level(item.row)>1:label+=" · "+("Nv." if language=="es" else "Lv.")+str(_level(item.row))
-					labels.append({"text":label,"at":item.at+Vector2(0,8)})
+					var important:=int(item.row.id)==selected_building
+					var priority:=95 if important else (34 if String(item.row.type) in ["road","discovery"] else 60)
+					_request_label("building_%d"%int(item.row.id),label,item.at+Vector2(0,8),priority,important)
 			"person":
 				_draw_person(item.row,item.at,dim)
 				if int(item.row.id)==selected_id:
-					selected_label={"text":String(item.row.name),"at":item.at-Vector2(0,_tw*.69+17)}
-	# Draw the inspected individual last: its label cannot disappear behind
-	# the nearby structure. Other work labels are small and geographically tied.
-	for label in labels:
-		_caption(label.text,label.at,true)
-	if not selected_label.is_empty():_caption(selected_label.text,selected_label.at,true)
+					_request_label("person_%d"%int(item.row.id),_selected_caption(item.row),item.at-Vector2(0,_tw*.69+23),100,true)
+	_draw_labels()
 	if _asset_count==0:
 		draw_string(ThemeDB.fallback_font,Vector2(12,size.y-10),"GEOMETRY PREVIEW" if language=="en" else "VISTA GEOMÉTRICA",HORIZONTAL_ALIGNMENT_LEFT,-1,12,Color("#544535"))
 

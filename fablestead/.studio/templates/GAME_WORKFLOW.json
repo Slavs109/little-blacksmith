@@ -1,0 +1,60 @@
+{
+  "stages": [
+    {
+      "id": "concept",
+      "goal": "Decide what makes this game worth playing",
+      "evidence": {
+        "design": "GAME_DESIGN.md with core loop, audience, one-sentence hook and what is out of scope",
+        "references": "5-10 reference games, what each does well and the measurable target taken from it"
+      },
+      "owner_approval": true
+    },
+    {
+      "id": "prototype",
+      "goal": "Prove the core loop is fun with plain shapes, before any art",
+      "evidence": {
+        "build": "how to run the prototype, with version",
+        "playtest": "notes from a person playing it: what was fun, confusing or boring, and what changed"
+      },
+      "owner_approval": true
+    },
+    {
+      "id": "vertical-slice",
+      "goal": "One short section at final quality: art, animation, sound, UI and feel",
+      "evidence": {
+        "art_bible": "palette, proportions, lighting, animation and UI references",
+        "captures": "index of real gameplay screenshots and video from the installed build",
+        "performance": "measured frame time, memory, startup and APK size on a named device or emulator"
+      },
+      "owner_approval": true
+    },
+    {
+      "id": "production",
+      "goal": "Build the agreed content to the standard of the slice",
+      "evidence": {
+        "features": "every agreed feature marked done with its test",
+        "assets": "asset manifest with source and license for every asset",
+        "tests": "test results including saves, upgrades and invalid input"
+      }
+    },
+    {
+      "id": "polish",
+      "goal": "Remove everything that makes it feel unfinished",
+      "evidence": {
+        "review": "independent review of the installed game with findings and retests; no open P0 or P1",
+        "playtest": "second round of play by a person, including someone's first five minutes",
+        "performance": "measurements repeated and compared with the slice"
+      },
+      "scores": {"visuals": 90, "game_feel": 90, "ui": 90, "performance": 90, "audio": 85}
+    },
+    {
+      "id": "release",
+      "goal": "Publish exactly the build that was tested",
+      "evidence": {
+        "passport": "release passport for the exact APK, validated by studio-release-quality.py",
+        "notes": "version, tested features, known limitations and download link plan"
+      },
+      "owner_approval": true
+    }
+  ]
+}

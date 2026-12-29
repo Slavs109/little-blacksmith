@@ -1,4 +1,8 @@
 # Changelog
+## 0.3.0-prototype (code 3)
+- Adopt executable shared resource routing, stage gates, asset passports, art bible, portable Claude/Codex skills and evidence tracker.
+- Native visual occupied-plot routes, smooth acceleration/braking, distance-driven decorative motion, explicit selected resident states and bounded label layout.
+- Four persona test passes and actual 0.2 save compatibility. Exact packaged regression and matched 1280x720 visual pilot passed; Android/device and owner approval gates pending.
 ## 0.2.0-prototype (code 2)
 - Founding camp, expandable village through paid plots, pan/pinch zoom, home and farm upgrades, roads, wells, grain/mill logistics, market, woodland discovery.
 - Constrained family growth, seasonal dilemmas, goals, economy balance, actual 0.1 save migration with hardened validation.

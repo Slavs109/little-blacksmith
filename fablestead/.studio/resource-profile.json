@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "repository": "Slavs109/little-blacksmith",
+  "target_branch": "fablestead-prototype",
+  "inspected_commit": "1240f02a2e30b745b4ac2b9ba108162416cef5b6",
+  "mode": "godot",
+  "markers": [
+    "project.godot",
+    "sim/village_sim.gd",
+    "ui/village_view.gd",
+    "tests/ui_founding_test.gd"
+  ],
+  "tasks": [
+    "animation",
+    "visual",
+    "world",
+    "assets",
+    "performance",
+    "playtest",
+    "ui"
+  ],
+  "default_task": "animation",
+  "resource_allowlist": [
+    "godotengine/godot",
+    "gamedev-skills/awesome-gamedev-agent-skills"
+  ],
+  "scenario": "Replay fixed-seed founding, walk/work/idle, construction, camera pan/pinch, winter decision, save/restore; repeat same camera and resolutions.",
+  "acceptance": "No rule/save regression, deterministic movement and reduced-motion fallback, stable selection, coherent paper-craft readability; capture actual native desktop render and mobile separately.",
+  "native_test": "Run existing 0.2 Godot simulation, founding, UI, audio, legacy migration, asset and new persona/motion tests; Android device remains gated.",
+  "art_boundary": "Approved 2D/2.5D isometric paper-craft; do not apply 3D chibi or unlicensed models. Existing draft sprites owner-only; public fallback stays runnable. No mass production before stage gates."
+}
