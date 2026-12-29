@@ -6,3 +6,7 @@ Original generated illustrations from the built-in image tool are replacing reje
 
 ## Raid pilot
 Nine raid atlas assets and source authoring scripts derive from compatible studio CC0 rig/mesh resources; see `assets/lookdev/raid/raid_atlas.json` and `.studio/authoring/raid/README.md` for exact source commitments, states, origin, frame mapping and license. No commercial reference artwork reused.
+
+## Bounded cottage tier pilot
+
+The exact original premium cottage is unchanged. One generated Tier 2 illustration was derived from its existing source reference, with the same matte-weathered slate, stone, timber, ivy, lighting, entrance direction and legal 2×2 footprint; an added upper floor, extra dormer and enclosed side room make the actual gameplay upgrade distinguishable. No copied franchise art. The separate `assets/lookdev/cottage_tier2_manifest.json` pins source/render/original-reference SHA-256, crop bounds, import size and ground pivot. `.studio/authoring/premium/crop_cottage_tier2.py` reproduces the technical alpha-crop and 900px import preparation from the archived original generated PNG. The construction stages are procedural runtime geometry and particles derived from actual construction state (no extra image assets or world mutation). The exact Tier 2 art and in-game stage appearance remain pending owner/native visual approval; no mass production or stable release claim.

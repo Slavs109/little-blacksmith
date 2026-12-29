@@ -24,3 +24,10 @@
 - Prioritize effective defense coverage when staffing; regression cases include distant-first and higher-tier distant posts.
 - Recruit new residents when village housing and provisions permit; preserve old-world saves.
 - Correct migration timing/roster messages and stale initial pause message.
+
+## 0.5.0-rebuild (internal candidate)
+- Real labour council work orders and forecasts: construction, food, materials; defenses and a builder slot stay protected. Legacy saves default balanced, policy roundtrips.
+- Actual worker-driven three-stage construction, same-footprint Tier 2 cottage with upgraded silhouette, visible paid resource and capacity changes.
+- Accurate housing/roster/free bed display, clearer upgrade details, localized notification and recognized event history.
+- In-game themed, dimmed confirmation with deliberate keep/cancel controls, 48px targets, pause and underlying-spending guard.
+- Scaled touch QA correction, authenticated loopback-only native renderer and integrated regression evidence.

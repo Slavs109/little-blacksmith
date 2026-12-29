@@ -6,6 +6,7 @@ const WorldSim = preload("res://sim/world_sim.gd")
 const WorldView = preload("res://ui/world_view.gd")
 const Feedback = preload("res://audio/village_feedback.gd")
 const Ambient = preload("res://audio/ambience.gd")
+const ConfirmModal=preload("res://ui/confirm_modal.gd")
 const NIGHT := Color("#17251e")
 const SURFACE := Color("#28392e")
 const RAISED := Color("#35483b")
@@ -46,8 +47,11 @@ var _alerted_day:=-1
 var _sound_toggle:Button
 var _cancel_action:Button
 var _relief_action:Button
-var _confirm_dialog:ConfirmationDialog
+var _confirm_dialog:Control
 var _confirm_action:Callable
+var _confirm_scrim:ColorRect
+var _confirm_speed:=0
+var _message_en:="";var _message_es:=""
 var _last_auto_snapshot:Dictionary={}
 var _last_auto_elapsed:int=0
 var _auto_blocked:=false
@@ -104,6 +108,9 @@ var _inspect_progress:ProgressBar
 var _upgrade_info:Label
 var _upgrade_action:Button
 var _people_text:Label
+var _policy_buttons:Dictionary={}
+var _policy_description:Label
+var _policy_forecast:Label
 var _overview_text:Label
 var _event_text:Label
 var _settings:Control
@@ -162,22 +169,25 @@ func _ready()->void:
 	_last_raid_day=int(sim.last_raid.get("day",-1))
 	_last_auto_elapsed=int(sim.elapsed)
 	if startup_message=="resume":
-		_say(tr_text("Settlement resumed. Press 1× to continue.","Aldea recuperada. Pulsa 1× para continuar."))
+		_say_localized("Settlement resumed. Press 1× to continue.","Aldea recuperada. Pulsa 1× para continuar.")
 		if primary_valid:_last_auto_snapshot=sim.snapshot()
 		else:_autosave(true)
 	elif startup_message=="invalid":
-		_say(tr_text("Saved world unreadable; new world needs explicit confirmation.","Guardado ilegible; confirma un mundo nuevo."))
+		_say_localized("Saved world unreadable; new world needs explicit confirmation.","Guardado ilegible; confirma un mundo nuevo.")
 	else:
-		_say(tr_text("Paused: choose Build, then press 1× to start work.","Pausa: elige Obras y pulsa 1× para trabajar."))
+		_say_localized("Paused: choose Build, then press 1× to start work.","Pausa: elige Obras y pulsa 1× para trabajar.")
 	resized.connect(_layout)
 	_layout.call_deferred()
 
 func tr_text(en:String,es:String)->String:
 	return es if lang=="es" else en
 
-func translated(key:String)->String:
+func _translated_in(key:String,locale:String)->String:
 	var pair:Array=GOOD_NAMES.get(key,[key.capitalize(),String(ES_DATA.get(key,key.capitalize()))])
-	return String(pair[1] if lang=="es" else pair[0])
+	return String(pair[1] if locale=="es" else pair[0])
+
+func translated(key:String)->String:
+	return _translated_in(key,lang)
 
 func text_for(node:Control,en:String,es:String)->void:
 	_translation_records.append([node,en,es])
@@ -601,6 +611,23 @@ func _build_drawer()->void:
 	text_for(population_title,"Village households","Hogares de aldea")
 	population_banner.add_child(population_title)
 	_rule(people)
+	var council_title:=_wrapped(people,"",20,BRASS,true)
+	text_for(council_title,"Council work orders","Prioridades del consejo")
+	var options:=_row(4)
+	people.add_child(options)
+	var labels={"balanced":["Balanced","Equilibrio"],"provisions":["Food first","Comida"],"materials":["Materials","Materiales"]}
+	for value:String in WorldSim.LABOUR_POLICIES:
+		var pair:Array=labels[value]
+		var button:=_button(pair[0],pair[1],Vector2(88,48))
+		button.name="Policy_"+value
+		button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		button.toggle_mode=true
+		button.pressed.connect(_choose_labour_policy.bind(value))
+		options.add_child(button)
+		_policy_buttons[value]=button
+	_policy_description=_wrapped(people,"",15,SILVER)
+	_policy_forecast=_wrapped(people,"",16,CREAM)
+	_rule(people)
 	_people_text=_wrapped(people,"",17,CREAM)
 	var overview:=_column(7)
 	pages.add_child(overview)
@@ -707,24 +734,45 @@ func _build_settings()->void:
 	done.pressed.connect(_close_settings)
 	col.add_child(done)
 	_settings.hide()
-	_confirm_dialog=ConfirmationDialog.new()
+	_confirm_scrim=ColorRect.new()
+	_confirm_scrim.name="ConfirmScrim"
+	_confirm_scrim.color=Color(0.045,0.075,0.05,0.72)
+	_confirm_scrim.mouse_filter=Control.MOUSE_FILTER_STOP
+	_confirm_scrim.z_index=100
+	add_child(_confirm_scrim)
+	_confirm_scrim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_confirm_scrim.hide()
+	_confirm_dialog=ConfirmModal.new()
 	_confirm_dialog.name="ConfirmWorldChange"
-	_confirm_dialog.add_theme_stylebox_override("panel",_box(NIGHT,BRASS,14))
-	_confirm_dialog.add_theme_stylebox_override("embedded_border",_box(NIGHT,BRASS,12))
-	_confirm_dialog.add_theme_color_override("title_color",CREAM)
-	_confirm_dialog.confirmed.connect(func():
-		if _confirm_action.is_valid():_confirm_action.call()
-		_confirm_action=Callable())
-	_confirm_dialog.canceled.connect(func():_confirm_action=Callable())
+	_confirm_dialog.theme=theme
+	_confirm_dialog.configure(_box(NIGHT,BRASS,18,9,2),_serif,_raised(EMBER,BRASS),_raised(Color("#765641"),WARNING))
+	_confirm_dialog.confirmed.connect(func():_finish_confirmation(true))
+	_confirm_dialog.canceled.connect(func():_finish_confirmation(false))
+	_confirm_dialog.close_requested.connect(func():_finish_confirmation(false))
 	add_child(_confirm_dialog)
+	_confirm_dialog.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-func _confirm_change(message:String,action:Callable)->void:
+func _finish_confirmation(commit:bool)->void:
+	var action:=_confirm_action
+	var resume:=_confirm_speed
+	_confirm_action=Callable()
+	_confirm_speed=0
+	_confirm_dialog.hide()
+	_confirm_scrim.hide()
+	if commit and action.is_valid():action.call()
+	if resume>0 and not _settings.visible:set_speed(resume)
+
+func _confirm_change(message:String,action:Callable,destructive:bool=false)->void:
+	if _confirm_dialog.visible:return
+	_confirm_speed=speed
+	set_speed(0)
 	_confirm_action=action
-	_confirm_dialog.title=tr_text("Please confirm","Confirmar")
+	_confirm_dialog.title=tr_text("Cancel construction?","¿Cancelar obra?") if destructive else tr_text("Please confirm","Confirmar")
 	_confirm_dialog.dialog_text=message
-	_confirm_dialog.ok_button_text=tr_text("Confirm","Confirmar")
-	_confirm_dialog.cancel_button_text=tr_text("Keep playing","Seguir jugando")
-	_confirm_dialog.popup_centered(Vector2i(440,160))
+	_confirm_dialog.ok_button_text=tr_text("Cancel and reclaim","Cancelar y recuperar") if destructive else tr_text("Confirm","Confirmar")
+	_confirm_dialog.cancel_button_text=tr_text("Keep construction","Conservar obra") if destructive else tr_text("Keep playing","Seguir jugando")
+	_confirm_scrim.show()
+	_confirm_dialog.popup_centered(Vector2i(500,210))
 
 func _safe_edges()->Vector4:
 	var safe:=Vector4(10,9,10,9)
@@ -782,11 +830,14 @@ func _refresh_catalog()->void:
 			_catalog_buttons[key].tooltip_text=_price(item.cost)
 			_catalog_buttons[key].set_pressed_no_signal(key==_selected_type)
 
-func _price(cost:Dictionary)->String:
+func _price_in(cost:Dictionary,locale:String)->String:
 	var parts:=PackedStringArray()
 	for key:String in GOODS:
-		if int(cost.get(key,0))>0:parts.append("%d %s"%[int(cost[key]),translated(key).to_lower()])
-	return " · ".join(parts) if not parts.is_empty() else tr_text("No cost","Sin coste")
+		if int(cost.get(key,0))>0:parts.append("%d %s"%[int(cost[key]),_translated_in(key,locale).to_lower()])
+	return " · ".join(parts) if not parts.is_empty() else ("Sin coste" if locale=="es" else "No cost")
+
+func _price(cost:Dictionary)->String:
+	return _price_in(cost,lang)
 
 func _site_valid()->bool:
 	return _selected_cell!=NO_CELL and _selected_type!="" and sim.can_place(_selected_type,_selected_cell.x,_selected_cell.y)
@@ -915,19 +966,20 @@ func _record_finishes(play_cue:bool)->void:
 	_finished_before=current
 	if play_cue and changed:
 		_cue(&"complete")
-		_say(tr_text("Construction complete. Workers are ready.","Obra terminada. Trabajadores listos."))
+		_say_localized("Construction complete. Workers are ready.","Obra terminada. Trabajadores listos.")
 		_autosave(true)
 
 func _place_selected()->void:
 	if not _site_valid():
-		_say(tr_text("Choose a valid affordable location first.","Elige primero un lugar válido y asequible."))
+		_say_localized("Choose a valid affordable location first.","Elige primero un lugar válido y asequible.")
 		_cue(&"blocked")
 		return
 	var item:=_find_type(_selected_type)
 	if sim.place(_selected_type,_selected_cell.x,_selected_cell.y):
-		var message:=tr_text("Construction started: ","Obra iniciada: ")+(translated(_selected_type) if lang=="es" else String(item.title))
-		if speed==0:message+=" · "+tr_text("Press 1× to let builders work.","Pulsa 1× para trabajar.")
-		_say(message)
+		var message_en:="Construction started: "+String(item.title)
+		var message_es:="Obra iniciada: "+_translated_in(_selected_type,"es")
+		if speed==0:message_en+=" · Press 1× to let builders work.";message_es+=" · Pulsa 1× para trabajar."
+		_say_localized(message_en,message_es)
 		_record_finishes(false)
 		_cue(&"construct")
 		world.sync_world()
@@ -936,7 +988,7 @@ func _place_selected()->void:
 		_refresh()
 		_autosave(true)
 	else:
-		_say(tr_text("Location or supplies unavailable; no construction.","Lugar o suministros no disponibles; sin construcción."))
+		_say_localized("Location or supplies unavailable; no construction.","Lugar o suministros no disponibles; sin construcción.")
 		_cue(&"blocked")
 
 func _refresh_inspection()->void:
@@ -957,7 +1009,7 @@ func _refresh_inspection()->void:
 	var quote:Dictionary=sim.quote_upgrade(int(b.id)) if sim.has_method("quote_upgrade") else sim.building_upgrade(int(b.id))
 	_upgrade_action.disabled=not sim.can_upgrade(int(b.id))
 	_upgrade_info.text=tr_text("Upgrade unavailable.","Mejora no disponible.") if quote.is_empty() else tr_text("Upgrade: ","Mejora: ")+_price(quote.get("cost",{}))+"
-"+String(quote.get("detail",""))+(" (EN)" if lang=="es" else "")
+"+_upgrade_detail(String(b.type),String(quote.get("detail","")))
 	if not quote.is_empty() and not String(quote.get("reason","")).is_empty():_upgrade_info.text+="
 "+String(quote.reason)+(" (EN)" if lang=="es" else "")
 	if not bool(b.complete):_upgrade_info.text=tr_text("Finish construction before upgrading.","Termina la obra antes de mejorar.")
@@ -965,11 +1017,24 @@ func _refresh_inspection()->void:
 	_cancel_action.visible=not refund.is_empty()
 	_cancel_action.text=tr_text("Cancel · return ","Cancelar · devolver ")+_price(refund)
 
+func _upgrade_detail(kind:String,english:String)->String:
+	if lang!="es":return english
+	return String({
+		"house":"Camas: 6 → 8. Descanso: 5 → 6 energía/s.",
+		"storehouse":"Capacidad adicional por recurso: +32 → +64.",
+		"guard_post":"Interceptaciones máximas por ataque: 1 → 2.",
+		"farm":"Grano por ciclo: 2 → 3.",
+		"bakery":"Grano convertido en comida por ciclo: 2 → 3.",
+		"lumber":"Madera por ciclo: 2 → 3.",
+		"quarry":"Piedra por ciclo: 2 → 3.",
+		"market":"Monedas por 2 maderas vendidas: 3 → 4."
+	}.get(kind,english))
+
 func _confirm_cancel()->void:
 	var id:=_selected_building
 	var refund:Dictionary=sim.cancellation_quote(id)
 	if refund.is_empty():return
-	_confirm_change(tr_text("Cancel this unfinished project? Materials returned up to storage capacity.","¿Cancelar esta obra? Materiales devueltos hasta el límite de almacén."),func():_cancel_selected(id))
+	_confirm_change(tr_text("Cancel this unfinished project? Materials returned up to storage capacity.","¿Cancelar esta obra? Materiales devueltos hasta el límite de almacén."),func():_cancel_selected(id),true)
 
 func _cancel_selected(id:int)->void:
 	if not sim.cancel_construction(id):return
@@ -977,27 +1042,27 @@ func _cancel_selected(id:int)->void:
 	_record_finishes(false)
 	world.sync_world()
 	_close_drawer()
-	_say(tr_text("Construction cancelled; supplies reclaimed.","Obra cancelada; materiales recuperados."))
+	_say_localized("Construction cancelled; supplies reclaimed.","Obra cancelada; materiales recuperados.")
 	_autosave(true)
 	_refresh()
 
 func _request_relief()->void:
 	if not sim.request_recovery():return
-	_say(tr_text("Emergency supplies delivered. Build a working supply chain.","Suministros entregados. Construye una cadena de producción."))
+	_say_localized("Emergency supplies delivered. Build a working supply chain.","Suministros entregados. Construye una cadena de producción.")
 	_cue(&"complete")
 	_autosave(true)
 	_refresh()
 
 func _upgrade_selected()->void:
 	if sim.can_upgrade(_selected_building) and sim.upgrade(_selected_building):
-		_say(tr_text("Improvement started.","Mejora iniciada."))
+		_say_localized("Improvement started.","Mejora iniciada.")
 		_record_finishes(false)
 		_cue(&"construct")
 		world.sync_world()
 		_refresh()
 		_autosave(true)
 	else:
-		_say(tr_text("Improvement unavailable.","Mejora no disponible."))
+		_say_localized("Improvement unavailable.","Mejora no disponible.")
 		_cue(&"blocked")
 
 func _open_objective()->void:
@@ -1039,13 +1104,86 @@ func _review_defense()->void:
 		_refresh_catalog()
 		_refresh_placement()
 
+func _choose_labour_policy(value:String)->void:
+	if not sim.set_labour_policy(value):
+		_refresh_people()
+		return
+	_say_localized("Council orders changed. Jobs update when time runs.","Prioridad cambiada. Los trabajos se actualizan al avanzar el tiempo.")
+	_cue(&"complete")
+	_autosave(true)
+	_refresh()
+
 func _refresh_people()->void:
+	var descriptions={
+		"balanced":tr_text("Construction leads, then essential production.","Primero las obras, luego la producción."),
+		"provisions":tr_text("Reserve a farmer and baker before other projects.","Prioriza granjeros y panaderos antes de obras."),
+		"materials":tr_text("Reserve food, wood and stone jobs before other projects.","Prioriza comida, madera y piedra antes de obras.")
+	}
+	for value:String in _policy_buttons:
+		var button:Button=_policy_buttons[value]
+		button.disabled=sim.defeated()
+		button.set_pressed_no_signal(value==sim.labour_policy)
+	_policy_description.text=String(descriptions[sim.labour_policy])+"\n"+tr_text("Guards and one available builder stay protected.","Defensa y una plaza de obra siguen protegidas.")
+	var forecast:Dictionary=sim.labour_forecast()
+	_policy_forecast.text=tr_text("Next jobs: Food %d · Materials %d · Builders %d\nDefense %d · Trade %d · Free %d","Próximos: Comida %d · Recursos %d · Obras %d\nDefensa %d · Comercio %d · Libres %d")%[forecast.food,forecast.materials,forecast.builders,forecast.guards,forecast.trade,forecast.idle]
 	var lines:=PackedStringArray()
 	for v:Dictionary in sim.villagers:
 		var state:=String(v.state)
 		var title:=String(v.name)
 		lines.append(title+" — "+(translated(state) if lang=="es" else state.capitalize())+"\n"+tr_text("Energy %d · Hunger %d · %s","Energía %d · Hambre %d · %s")%[roundi(float(v.energy)),roundi(float(v.hunger)),tr_text("Cottage","Casa") if int(v.home_id)>0 else tr_text("Camp shelter","Campamento")])
 	_people_text.text=tr_text("%d residents","%d habitantes")%sim.villagers.size()+"\n\n"+"\n\n".join(lines)
+
+# Translate persisted, original English event data at presentation time. Old
+# save data is preserved exactly; unknown legacy events retain their source.
+func _event_numbers(detail:String)->Array[int]:
+	var out:Array[int]=[]
+	for word:String in detail.split(" "):
+		var clean:=word.trim_suffix(".").trim_suffix(",")
+		if clean.is_valid_int():out.append(clean.to_int())
+	return out
+
+func _event_text_localized(e:Dictionary)->String:
+	var title:=String(e.get("title",e.get("message","")))
+	var detail:=String(e.get("detail",""))
+	if lang!="es":return title+" "+detail
+	var titles:Dictionary={"Welcome":"Bienvenida","New resident":"Nuevo habitante","Emergency supplies":"Suministros de emergencia","Construction cancelled":"Obra cancelada","Construction started":"Obra iniciada","Upgrade started":"Mejora iniciada","Raid approaching":"Ataque cercano","Threat repelled":"Amenaza repelida","Raid damage":"Daños del ataque","Council policy":"Orden del consejo","Upgrade complete":"Mejora terminada","Construction complete":"Obra terminada","Threat warning":"Aviso de ataque","Food shortage":"Escasez de comida","Settlement lost":"Aldea perdida","Hamlet founded":"Aldea fundada","Village charter":"Carta de aldea"}
+	var static_details:Dictionary={
+		"Welcome":"Coloca un campo, una panadería y una casa para fundar la aldea.",
+		"Emergency supplies":"Llegó un carro con comida o materiales. Establece producción antes de la próxima escasez.",
+		"Raid approaching":"Los exploradores hostiles se acercan. Los guardias pueden interceptarlos.",
+		"Threat warning":"Se espera un ataque mañana al anochecer. Asigna un guardia.",
+		"Settlement lost":"Todos los habitantes han muerto. Crea otro mundo para intentarlo de nuevo.",
+		"Hamlet founded":"¡La aldea tiene comida, casas y una panadería en marcha!",
+		"Village charter":"La aldea prosperó tras su segunda defensa. Carta obtenida y 20 monedas entregadas."
+	}
+	if static_details.has(title):return String(titles[title])+" · "+String(static_details[title])
+	var text:=""
+	var nums:=_event_numbers(detail)
+	match title:
+		"New resident":
+			var suffix:=" arrived with a free cottage bed and village provisions."
+			if detail.ends_with(suffix):text=detail.trim_suffix(suffix)+" llegó con cama y provisiones disponibles."
+		"Threat repelled":
+			if nums.size()==1:text="Los puestos con guardias protegieron los suministros y ganaron %d monedas."%nums[0]
+		"Raid damage":
+			if nums.size()==3:text="La aldea perdió %d comida, %d madera y %d monedas."%nums
+		"Food shortage":
+			if nums.size()==1:text="%d habitantes perdieron una comida."%nums[0]
+		"Council policy":
+			var policy_suffix:=" adopted. Settlers will reprioritize their next work shift."
+			if detail.ends_with(policy_suffix):
+				var choice:=detail.trim_suffix(policy_suffix)
+				text=String({"Balanced":"Equilibrada","Food first":"Comida","Materials first":"Recursos"}.get(choice,choice))+" adoptada. Los habitantes cambiarán sus prioridades en el próximo turno."
+		"Construction cancelled","Construction started","Upgrade started","Upgrade complete","Construction complete":
+			var suffixes:Dictionary={"Construction cancelled":" materials returned up to storage capacity.","Construction started":" is being built.","Upgrade started":" improvement started.","Upgrade complete":" is now level 2.","Construction complete":" is ready."}
+			var suffix:=String(suffixes[title])
+			if detail.ends_with(suffix):
+				var name:=detail.trim_suffix(suffix)
+				for kind:String in WorldSim.TYPES:
+					if String(WorldSim.TYPES[kind].title)==name:name=_translated_in(kind,"es");break
+				var endings:Dictionary={"Construction cancelled":" · materiales devueltos hasta la capacidad del almacén.","Construction started":" · en construcción.","Upgrade started":" · mejora iniciada.","Upgrade complete":" · nivel 2.","Construction complete":" · listo."}
+				text=name+String(endings[title])
+	return String(titles.get(title,title))+" · "+(text if not text.is_empty() else detail+" (EN)")
 
 func _refresh_overview()->void:
 	var finished:=0
@@ -1054,14 +1192,16 @@ func _refresh_overview()->void:
 		finished+=int(bool(b.complete))
 		working+=int(b.workers)
 	var housed:=0
-	for v:Dictionary in sim.villagers:housed+=int(int(v.home_id)>0)
+	for v:Dictionary in sim.villagers:housed+=int(bool(v.alive) and int(v.home_id)>0)
 	var lines:=PackedStringArray([tr_text("%d finished structures · %d in progress","%d edificios terminados · %d en obra")%[finished,sim.buildings.size()-finished],tr_text("%d/%d residents in cottages · %d assigned workers","%d/%d habitantes con casa · %d trabajadores")%[housed,sim.villagers.size(),working]])
 	var migration:Dictionary=sim.migration_status()
-	lines.append(tr_text("Living %d · Cottage beds %d/%d","Vivos %d · Camas %d/%d")%[int(migration.living),int(migration.capacity),int(WorldSim.MAX_RESIDENTS)])
-	if migration.can_migrate:lines.append(tr_text("New resident expected on an upcoming town day.","Se espera un nuevo habitante pronto."))
+	var beds:int=sim.housing_capacity()
+	lines.append(tr_text("Living %d · Roster %d/%d","Vivos %d · Registro %d/%d")%[int(migration.living),sim.villagers.size(),int(WorldSim.MAX_RESIDENTS)])
+	lines.append(tr_text("Beds occupied %d/%d · Free beds %d","Camas ocupadas %d/%d · Libres %d")%[housed,beds,maxi(0,beds-housed)])
+	if migration.can_migrate:lines.append(tr_text("New resident expected on day %d.","Se espera un nuevo habitante el día %d.")%int(migration.next_day))
 	else:
 		var reason:=String(migration.reason)
-		lines.append(String({"Establish the hamlet":"Establece la aldea","More cottage beds needed":"Se necesitan más casas","Resident roster limit reached":"Límite de habitantes alcanzado","Stock food and coins":"Almacena comida y monedas"}.get(reason,reason)) if lang=="es" else reason)
+		lines.append(String({"Establish the hamlet":"Establece la aldea","More cottage beds needed":"Se necesitan más casas","Resident roster limit reached":"Límite de habitantes alcanzado","Stock food and coins":"Almacena comida y monedas"}.get(reason,reason)) if lang=="es" else ("Build a cottage to attract arrivals" if reason=="More cottage beds needed" else reason))
 	var limits:Dictionary=sim.storage_limits()
 	for key:String in GOODS:
 		lines.append(translated(key)+": %d/%d"%[int(sim.resources.get(key,0)),int(limits.get(key,0))])
@@ -1087,8 +1227,8 @@ func _refresh_overview()->void:
 	var history:=PackedStringArray()
 	for i:int in range(sim.events.size()-1,maxi(-1,sim.events.size()-7),-1):
 		var e:Dictionary=sim.events[i]
-		history.append(tr_text("Day ","Día ")+str(e.get("day",sim.day))+" · "+String(e.get("title",e.get("message","")))+" "+String(e.get("detail","")))
-	_event_text.text=tr_text("No events yet.","Sin eventos.") if history.is_empty() else (("EN · " if lang=="es" else "")+"\n".join(history))
+		history.append(tr_text("Day ","Día ")+str(e.get("day",sim.day))+" · "+_event_text_localized(e))
+	_event_text.text=tr_text("No events yet.","Sin eventos.") if history.is_empty() else "\n".join(history)
 
 func _refresh()->void:
 	var limits:Dictionary=sim.storage_limits()
@@ -1131,7 +1271,12 @@ func _refresh()->void:
 	elif _drawer_mode=="people":_refresh_people()
 	elif _drawer_mode=="overview":_refresh_overview()
 
-func _say(message:String)->void:
+func _say_localized(english:String,spanish:String)->void:
+	_message_en=english;_message_es=spanish
+	_refresh_message()
+
+func _refresh_message()->void:
+	var message:=tr_text(_message_en,_message_es)
 	_message.text=message
 	if is_instance_valid(_settings_message):_settings_message.text=message
 
@@ -1140,8 +1285,13 @@ func set_speed(rate:int)->void:
 	if sim!=null and sim.defeated() and rate>0:return
 	var was_running:=speed>0
 	speed=rate
-	if _initialized and not was_running and rate>0 and is_instance_valid(_message) and (_message.text==tr_text("Paused: choose Build, then press 1× to start work.","Pausa: elige Obras y pulsa 1× para trabajar.") or _message.text==tr_text("Settlement resumed. Press 1× to continue.","Aldea recuperada. Pulsa 1× para continuar.")):
-		_say(tr_text("Village active. Manage buildings and supplies.","Aldea activa. Gestiona edificios y suministros."))
+	if _initialized and is_instance_valid(_message):
+		var active_text:=tr_text("Village active. Manage buildings and supplies.","Aldea activa. Gestiona edificios y suministros.")
+		var paused_text:=tr_text("Village paused. Review buildings or press 1× to continue.","Aldea en pausa. Revisa las obras o pulsa 1× para continuar.")
+		if not was_running and rate>0 and _message.text in [tr_text("Paused: choose Build, then press 1× to start work.","Pausa: elige Obras y pulsa 1× para trabajar."),tr_text("Settlement resumed. Press 1× to continue.","Aldea recuperada. Pulsa 1× para continuar."),paused_text]:
+			_say_localized("Village active. Manage buildings and supplies.","Aldea activa. Gestiona edificios y suministros.")
+		elif was_running and rate==0 and _message.text==active_text:
+			_say_localized("Village paused. Review buildings or press 1× to continue.","Aldea en pausa. Revisa las obras o pulsa 1× para continuar.")
 	if was_running and rate==0 and _initialized:_autosave(true)
 	if is_instance_valid(world):
 		world.simulation_running=rate>0
@@ -1156,13 +1306,14 @@ func _process(delta:float)->void:
 	var resolved_day:=int(sim.last_raid.get("day",-1))
 	if resolved_day!=_last_raid_day:
 		_last_raid_day=resolved_day
-		_say(tr_text("Threat repelled!","¡Amenaza repelida!") if sim.last_raid.protected else tr_text("Raid losses: ","Pérdidas: ")+_price(sim.last_raid.loss))
+		if sim.last_raid.protected:_say_localized("Threat repelled!","¡Amenaza repelida!")
+		else:_say_localized("Raid losses: "+_price_in(sim.last_raid.loss,"en"),"Pérdidas: "+_price_in(sim.last_raid.loss,"es"))
 		_cue(&"raid_success" if sim.last_raid.protected else &"raid_loss")
 		_autosave(true)
 	if not reports.is_empty() or int(sim.elapsed)-_last_auto_elapsed>=AUTO_INTERVAL:_autosave()
 	if sim.defeated():
 		set_speed(0)
-		_say(tr_text("All settlers lost. Start a new world.","Todos los habitantes han muerto. Crea otra aldea."))
+		_say_localized("All settlers lost. Start a new world.","Todos los habitantes han muerto. Crea otra aldea.")
 		_refresh()
 		return
 	var threat:Dictionary=sim.threat_status()
@@ -1192,6 +1343,7 @@ func _close_settings()->void:
 func set_language(value:String)->void:
 	if value not in ["en","es"]:return
 	lang=value
+	_refresh_message()
 	_save_preferences()
 	for record:Array in _translation_records:
 		if is_instance_valid(record[0]):record[0].set("text",tr_text(String(record[1]),String(record[2])))
@@ -1264,7 +1416,7 @@ func _autosave(force:bool=false)->bool:
 	if snapshot==_last_auto_snapshot:return true
 	if not force and int(sim.elapsed)-_last_auto_elapsed<AUTO_INTERVAL:return true
 	if not _write_world(AUTOSAVE_FILE):
-		_say(tr_text("Autosave failed. Last verified save retained.","Falló el autoguardado. Se conserva el último guardado válido."))
+		_say_localized("Autosave failed. Last verified save retained.","Falló el autoguardado. Se conserva el último guardado válido.")
 		return false
 	_last_auto_snapshot=snapshot
 	_last_auto_elapsed=int(sim.elapsed)
@@ -1272,9 +1424,9 @@ func _autosave(force:bool=false)->bool:
 
 func save_world()->bool:
 	if not _write_world(SAVE_FILE):
-		_say(tr_text("Save failed; previous verified world retained.","Falló el guardado; se conserva la partida válida anterior."))
+		_say_localized("Save failed; previous verified world retained.","Falló el guardado; se conserva la partida válida anterior.")
 		return false
-	_say(tr_text("Village saved.","Aldea guardada."))
+	_say_localized("Village saved.","Aldea guardada.")
 	return true
 
 func load_world()->bool:
@@ -1284,16 +1436,18 @@ func load_world()->bool:
 		loaded=_read_world(SAVE_FILE+".bak")
 		recovered=loaded!=null
 	if loaded==null:
-		_say(tr_text("No verified save available.","No hay partida guardada válida."))
+		_say_localized("No verified save available.","No hay partida guardada válida.")
 		return false
 	_auto_blocked=false
 	_replace_world(loaded)
 	_autosave(true)
-	_say(tr_text("Backup recovered.","Copia recuperada.") if recovered else tr_text("Village loaded.","Aldea cargada."))
+	if recovered:_say_localized("Backup recovered.","Copia recuperada.")
+	else:_say_localized("Village loaded.","Aldea cargada.")
 	return true
 
 func _notification(what:int)->void:
 	if what==NOTIFICATION_APPLICATION_PAUSED and is_instance_valid(world):
+		_confirm_speed=0
 		set_speed(0)
 		_autosave(true)
 		if is_instance_valid(feedback):feedback.set_paused(true)
@@ -1304,7 +1458,7 @@ func _notification(what:int)->void:
 
 	elif what==NOTIFICATION_WM_CLOSE_REQUEST and _initialized:_autosave(true)
 	elif what==NOTIFICATION_WM_GO_BACK_REQUEST and _initialized:
-		if _confirm_dialog.visible:_confirm_dialog.hide();_confirm_action=Callable()
+		if _confirm_dialog.visible:_finish_confirmation(false)
 		elif _settings.visible:_close_settings()
 		elif _drawer.visible:_close_drawer()
 		else:_open_settings()

@@ -33,7 +33,7 @@ func click(b:BaseButton)->void:
 		b.pressed.emit()
 		await settle()
 		return
-	var at:=b.get_global_rect().get_center()
+	var at:=b.get_viewport().get_screen_transform()*b.get_global_transform_with_canvas()*(b.size*.5)
 	for down:bool in [true,false]:
 		var ev:=InputEventScreenTouch.new()
 		ev.index=0;ev.position=at;ev.pressed=down
@@ -104,6 +104,10 @@ func run()->void:
 	ok(game.world.size.is_equal_approx(game.size),"actual full-root map")
 	ok(not game._drawer.visible and game.sim.buildings.size()==1,"fresh world-only founding")
 	ok(game._threat_line.text.contains("0/1"),"actual initial guard requirement")
+	game.set_speed(1)
+	ok(game._clock_status.text=="RUNNING" and game._message.text.begins_with("Village active"),"running status consistent")
+	game.set_speed(0)
+	ok(game._clock_status.text=="PAUSED" and game._message.text.begins_with("Village paused"),"pause status consistent")
 	var initial:Dictionary=game.sim.snapshot()
 	await shot("01-new-world")
 	await click(game._goal_action)
@@ -150,6 +154,7 @@ func run()->void:
 	ok(bool(game.sim.protected_once),"actual defense progress persists")
 	await click(game._nav_buttons.overview)
 	ok(game._overview_text.text.contains("Threat repelled") or game._overview_text.text.contains("threat repelled"),"actual defense outcome displayed")
+	ok(game._overview_text.text.contains("Beds occupied 6/6") and game._overview_text.text.contains("Free beds 0") and game._overview_text.text.contains("Roster 6/24"),"bed capacity and resident roster distinct")
 	await shot("05-defense-ledger")
 	await click(game._nav_buttons.people)
 	ok(game._people_text.text.contains(String(game.sim.villagers[0].name)) and game._people_text.text.contains("Hunger"),"actual named citizen needs visible")
@@ -169,6 +174,9 @@ func run()->void:
 	ok(not game.feedback.muted,"feedback mute reversible")
 	game.set_language("es")
 	ok(game._nav_buttons.build.text=="Obras" and game._threat_line.text.begins_with("Amenaza"),"localized real interface")
+	ok(game._message.text=="Aldea cargada.","retranslate previous actual load notification")
+	game._refresh_overview()
+	ok(game._event_text.text.contains("Día") and not game._event_text.text.contains("Threat repelled") and not game._event_text.text.contains("Construction complete"),"Spanish event history uses actual localized records")
 	await shot("07-settings-spanish")
 	game._close_settings()
 	ok(not game._settings.visible and game.speed==0,"loaded world remains paused")

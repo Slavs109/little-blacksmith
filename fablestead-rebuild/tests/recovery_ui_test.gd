@@ -15,7 +15,7 @@ func tap(button:BaseButton):
 		game._scroll.ensure_control_visible(button);await settle()
 	if DisplayServer.get_name()=="headless":button.pressed.emit()
 	else:
-		var at:=button.get_global_rect().get_center()
+		var at:=button.get_viewport().get_screen_transform()*button.get_global_transform_with_canvas()*(button.size*.5)
 		for pressed_value in [true,false]:
 			var ev:=InputEventScreenTouch.new();ev.index=0;ev.position=at;ev.pressed=pressed_value;Input.parse_input_event(ev);Input.flush_buffered_events();await process_frame
 	await settle()
@@ -45,14 +45,31 @@ func run():
 	game._building_selected(1);await settle()
 	ck(game._cancel_action.visible,"unfinished building has cancellation")
 	await shot("02-cancel-construction")
+	game.set_speed(1)
 	await tap(game._cancel_action)
 	ck(game._confirm_dialog.visible and game.sim.buildings.size()==7,"explicit confirmation protects state")
+	ck(game.speed==0 and game._confirm_scrim.visible and game._confirm_dialog.exclusive,"confirmation pauses and blocks underlying control")
+	print("DIALOG_BUTTONS ",game._confirm_dialog.get_ok_button().custom_minimum_size," / ",game._confirm_dialog.get_cancel_button().custom_minimum_size," actual ",game._confirm_dialog.get_ok_button().size, " / ",game._confirm_dialog.get_cancel_button().size)
+	ck(game._confirm_dialog.get_ok_button().size.y>=48 and game._confirm_dialog.get_cancel_button().size.y>=48,"48px themed confirmation touch targets")
+	ck(game._confirm_dialog.get_ok_button().text=="Cancel and reclaim" and game._confirm_dialog.get_cancel_button().text=="Keep construction","explicit destructive and keep labels")
 	await shot("03-confirm-cancellation")
-	game._confirm_dialog.canceled.emit();game._confirm_dialog.hide();await settle()
-	ck(game.sim.buildings.size()==7,"cancel confirmation keeps original structure")
+	if DisplayServer.get_name()!="headless":
+		var under:BaseButton=game._nav_buttons.people
+		var pos:=under.get_viewport().get_screen_transform()*under.get_global_transform_with_canvas()*(under.size*.5)
+		for down in [true,false]:
+			var event:=InputEventScreenTouch.new();event.index=0;event.position=pos;event.pressed=down
+			Input.parse_input_event(event);Input.flush_buffered_events();await process_frame
+	ck(game._drawer_mode=="inspect" and game._confirm_dialog.visible and game.sim.buildings.size()==7,"modal prevents underlying navigation/spending")
+	if DisplayServer.get_name()=="headless":game._confirm_dialog.canceled.emit()
+	else:await tap(game._confirm_dialog.get_cancel_button())
+	await settle()
+	ck(game.sim.buildings.size()==7 and not game._confirm_scrim.visible and game.speed==1,"cancel confirmation keeps structure and resumes time")
 	await tap(game._cancel_action)
-	game._confirm_dialog.confirmed.emit();game._confirm_dialog.hide();await settle()
-	ck(game.sim.buildings.size()==6 and game.sim.resources.wood==11,"confirmed cancellation returns actual supplies")
+	if DisplayServer.get_name()=="headless":game._confirm_dialog.confirmed.emit()
+	else:await tap(game._confirm_dialog.get_ok_button())
+	await settle()
+	ck(game.sim.buildings.size()==6 and game.sim.resources.wood==11 and not game._confirm_scrim.visible,"confirmed cancellation returns actual supplies")
+	game.set_speed(0)
 	ck(game._read_world(game.AUTOSAVE_FILE).snapshot()==game.sim.snapshot(),"automatic lifecycle snapshot exact")
 	game.feedback.stop();game.ambient.set_enabled(false)
 	for drain in range(12):

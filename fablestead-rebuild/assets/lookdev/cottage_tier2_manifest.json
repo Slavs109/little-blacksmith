@@ -1,0 +1,41 @@
+{
+  "status": "one bounded original lookdev Tier 2 cottage pilot; owner exact in-game art approval pending",
+  "asset": {
+    "path": "assets/lookdev/house_tier2.png",
+    "sha256": "f85ef6b0c7057f374c813a2fc655f1ab4f236571bf285146bdd8172d03f17206",
+    "source_render_sha256": "07242190587c6c7b926579afa70cf018763924f0bc8f1d22c4b92f208d4f0ee6",
+    "base_house_sha256": "b0f4d7b688f64966a5f98e426a0e18cc5bc17260c462be104a8f7fcec6ce737e",
+    "source": "original generated art from the game's exact existing original premium cottage reference; no proprietary franchise art",
+    "source_size": [
+      1374,
+      1145
+    ],
+    "source_alpha_bbox": [
+      31,
+      6,
+      1335,
+      1133
+    ],
+    "alpha_bbox": [
+      2,
+      2,
+      900,
+      778
+    ],
+    "size": [
+      902,
+      780
+    ],
+    "pivot": [
+      0.5,
+      0.9974358974358974
+    ],
+    "transparent_noise_floor": 3,
+    "resize_method": "Pillow Lanczos max 900 pix; exact alpha crop + 2px transparent padding",
+    "footprint": [
+      2,
+      2
+    ],
+    "level": 2
+  }
+}

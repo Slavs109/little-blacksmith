@@ -10,6 +10,7 @@ const MAX_BUILDINGS=64
 const MAX_RESIDENTS=24
 const DIFFICULTIES=["easy","normal","hard"]
 const GOODS=["food","wood","stone","grain","coins"]
+const LABOUR_POLICIES=["balanced","provisions","materials"]
 const NAMES=["Fern","Robin","Otis","Juniper","Clover","Ash"]
 const EXTRA_NAMES=["Briar","Rowan","Sage","Hazel","Willow","Orin","Ivy","Alder","Mira","Finn","Laurel","Tomas","Piper","Elin","Moss","Galen","Wren","Cedar"]
 const DIRS=[Vector2i(0,-1),Vector2i(1,0),Vector2i(0,1),Vector2i(-1,0)]
@@ -49,12 +50,13 @@ var last_report:Dictionary={}
 var _dirty_jobs:bool=true
 var last_relief_day:int=-2
 var prosperity_claimed:bool=false
+var labour_policy:String="balanced"
 
 func initialize(world_seed:int=7,difficulty_mode:String="normal")->void:
 	seed=clampi(world_seed,-2147483648,2147483647)
 	difficulty=difficulty_mode if difficulty_mode in DIFFICULTIES else "normal"
 	protected_once=false;last_raid.clear();raid_wave.clear();last_relief_day=-2
-	day=1;clock=0.0;elapsed=0;accumulator=0.0;goal_celebrated=false;prosperity_claimed=false
+	day=1;clock=0.0;elapsed=0;accumulator=0.0;goal_celebrated=false;prosperity_claimed=false;labour_policy="balanced"
 	resources={"food":18,"wood":34,"stone":18,"grain":0,"coins":12}
 	tiles=_terrain(seed)
 	buildings.clear();villagers.clear();events.clear();last_report.clear()
@@ -294,7 +296,16 @@ func building_upgrade(id:int)->Dictionary:
 	if defeated() or id<=0 or id>=buildings.size():return {}
 	var b=buildings[id]
 	var cost={"wood":5,"stone":3,"coins":4}
-	var detail=String({"house":"More comfortable recovery and room for two extra settlers.","storehouse":"Double this storehouse storage bonus.","guard_post":"Double this post’s defensive strength."}.get(b.type,"Increase production or sale yield."))
+	var detail=String({
+		"house":"Beds: 6 → 8. Rest recovery: 5 → 6 energy per second.",
+		"storehouse":"Bonus capacity per material: +32 → +64.",
+		"guard_post":"Maximum interceptions each raid: 1 → 2.",
+		"farm":"Grain per work cycle: 2 → 3.",
+		"bakery":"Grain baked into food per work cycle: 2 → 3.",
+		"lumber":"Wood per work cycle: 2 → 3.",
+		"quarry":"Stone per work cycle: 2 → 3.",
+		"market":"Coins per 2 wood sold: 3 → 4."
+	}.get(b.type,"Improve the building."))
 	var reason=""
 	if not b.complete or b.upgrading:reason="Construction in progress"
 	elif b.level>=2:reason="Already level 2"
@@ -521,8 +532,17 @@ func tick(seconds:float=1.0)->Array[Dictionary]:
 func step_day()->void:
 	tick(float(DAY_SECONDS-int(clock)))
 
-func _assign_jobs()->void:
-	# Stable assignments. Builders lead; farm/bakery outrank optional exports.
+func set_labour_policy(value:String)->bool:
+	if defeated() or value not in LABOUR_POLICIES or value==labour_policy:return false
+	labour_policy=value
+	_dirty_jobs=true
+	var names={"balanced":"Balanced","provisions":"Food first","materials":"Materials first"}
+	_event("Council policy",String(names[value])+" adopted. Settlers will reprioritize their next work shift.")
+	return true
+
+# Planning is side-effect-free: the People screen forecasts the same assignment
+# order that the simulation applies at the next tick. Guards always remain first.
+func _job_plan()->Array[int]:
 	var jobs:Array[int]=[]
 	# Guards take a real defensive shift on raid days, trading away production labour.
 	if day%3==0:
@@ -531,22 +551,57 @@ func _assign_jobs()->void:
 		for b in guard_posts:
 			if coverage>=raid_requirement(day):break
 			jobs.append(b.id);coverage+=int(b.level)
+	var construction:Array[int]=[]
 	for b in buildings:
-		b.workers=0
-		if not b.complete or b.upgrading:jobs.append(b.id)
-	# Essential supply chains must not be starved by duplicate buildings.
-	# Give each production category one worker first, then remaining sites and
-	# final field slots. Construction/raid shifts still consume real labour.
+		if not b.complete or b.upgrading:construction.append(int(b.id))
 	var first_sites:Dictionary={}
+	var first_order:Array[int]=[]
+	var extra_sites:Array[int]=[]
+	var extra_fields:Array[int]=[]
 	for kind in ["farm","bakery","lumber","quarry","market"]:
 		for b in buildings:
 			if b.type==kind and b.complete and not b.upgrading:
-				jobs.append(b.id);first_sites[b.id]=true;break
-	for kind in ["farm","bakery","lumber","quarry","market"]:
+				first_order.append(int(b.id));first_sites[kind]=int(b.id);break
+	# Balanced retains the original order. Policies reserve basic supply jobs
+	# ahead of other projects, without taking the final available builder slot.
+	var reserved:Dictionary={}
+	if labour_policy!="balanced":
+		var preferred=["farm","bakery"] if labour_policy=="provisions" else ["farm","bakery","lumber","quarry"]
+		var limit:=maxi(0,living_count()-jobs.size()-(1 if not construction.is_empty() else 0))
+		for kind in preferred:
+			if limit>0 and first_sites.has(kind):
+				var id:int=first_sites[kind]
+				jobs.append(id);reserved[id]=true;limit-=1
+	jobs.append_array(construction)
+	for id in first_order:
+		if not reserved.has(id):jobs.append(id)
+	var order=["farm","bakery","lumber","quarry","market"]
+	if labour_policy=="materials":order=["lumber","quarry","farm","bakery","market"]
+	for kind in order:
 		for b in buildings:
-			if b.type==kind and b.complete and not b.upgrading and not first_sites.has(b.id):jobs.append(b.id)
+			if b.type==kind and b.complete and not b.upgrading and int(b.id)!=int(first_sites.get(kind,-1)):extra_sites.append(int(b.id))
 	for b in buildings:
-		if b.type=="farm" and b.complete and not b.upgrading:jobs.append(b.id)
+		if b.type=="farm" and b.complete and not b.upgrading:extra_fields.append(int(b.id))
+	jobs.append_array(extra_sites)
+	jobs.append_array(extra_fields)
+	return jobs
+
+func labour_forecast()->Dictionary:
+	var counts={"guards":0,"builders":0,"food":0,"materials":0,"trade":0,"idle":0}
+	var jobs:=_job_plan()
+	for i in range(living_count()):
+		if i>=jobs.size():counts.idle+=1;continue
+		var b:Dictionary=buildings[jobs[i]]
+		if not b.complete or b.upgrading:counts.builders+=1
+		elif b.type=="guard_post":counts.guards+=1
+		elif b.type in ["farm","bakery"]:counts.food+=1
+		elif b.type in ["lumber","quarry"]:counts.materials+=1
+		elif b.type=="market":counts.trade+=1
+	return counts
+
+func _assign_jobs()->void:
+	var jobs:=_job_plan()
+	for b in buildings:b.workers=0
 	var index=0
 	for v in villagers:
 		if not v.alive:v.work_id=-1;v.work_ticks=0;continue
@@ -709,7 +764,7 @@ func _event(title:String,detail:String)->void:
 	if events.size()>24:events.pop_front()
 
 func snapshot()->Dictionary:
-	return {"version":SAVE_VERSION,"seed":seed,"difficulty":difficulty,"protected_once":protected_once,"last_raid":last_raid.duplicate(true),"day":day,"clock":clock,"elapsed":elapsed,"accumulator":accumulator,"resources":resources.duplicate(true),"buildings":buildings.duplicate(true),"villagers":villagers.duplicate(true),"events":events.duplicate(true),"goal_celebrated":goal_celebrated,"last_report":last_report.duplicate(true),"dirty_jobs":_dirty_jobs,"last_relief_day":last_relief_day,"prosperity_claimed":prosperity_claimed,"raid_wave":raid_wave.duplicate(true)}
+	return {"version":SAVE_VERSION,"seed":seed,"difficulty":difficulty,"protected_once":protected_once,"last_raid":last_raid.duplicate(true),"day":day,"clock":clock,"elapsed":elapsed,"accumulator":accumulator,"resources":resources.duplicate(true),"buildings":buildings.duplicate(true),"villagers":villagers.duplicate(true),"events":events.duplicate(true),"goal_celebrated":goal_celebrated,"last_report":last_report.duplicate(true),"dirty_jobs":_dirty_jobs,"last_relief_day":last_relief_day,"prosperity_claimed":prosperity_claimed,"raid_wave":raid_wave.duplicate(true),"labour_policy":labour_policy}
 
 func _int_ok(v:Variant,lo:int,hi:int)->bool:
 	return typeof(v) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(v)) and floor(float(v))==float(v) and v>=lo and v<=hi
@@ -730,6 +785,7 @@ func restore(data:Dictionary)->bool:
 	if typeof(data.get("last_report"))!=TYPE_DICTIONARY:return false
 	if not _int_ok(data.get("last_relief_day",-2),-2,int(data.day)):return false
 	if typeof(data.get("prosperity_claimed",false))!=TYPE_BOOL or data.get("prosperity_claimed",false) and not data.goal_celebrated:return false
+	if typeof(data.get("labour_policy","balanced"))!=TYPE_STRING or data.get("labour_policy","balanced") not in LABOUR_POLICIES:return false
 	if not data.last_report.is_empty():
 		if not _int_ok(data.last_report.get("day"),1,int(data.day)) or not _int_ok(data.last_report.get("fed"),0,MAX_RESIDENTS) or not _int_ok(data.last_report.get("hungry"),0,MAX_RESIDENTS) or typeof(data.last_report.get("resources"))!=TYPE_DICTIONARY:return false
 		for key in GOODS:
@@ -895,6 +951,7 @@ func restore(data:Dictionary)->bool:
 	_dirty_jobs=data.dirty_jobs
 	last_relief_day=int(data.get("last_relief_day",-2))
 	prosperity_claimed=bool(data.get("prosperity_claimed",false))
+	labour_policy=String(data.get("labour_policy","balanced"))
 	raid_wave=data.get("raid_wave",{}).duplicate(true)
 	if not raid_wave.is_empty():
 		raid_wave.day=int(raid_wave.day);raid_wave.required=int(raid_wave.required)

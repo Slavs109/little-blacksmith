@@ -8,6 +8,7 @@ signal zoom_changed(value: float)
 
 const MODEL_PATH := "res://assets/lookdev/"
 const SCENIC_KEYS := ["tree_oak","tree_pine","tree_birch","terrain_rocks","scrub"]
+const IMPROVEMENT_KEYS := ["house_tier2"]
 const MODEL_KEYS := ["house","camp","tree","villager","farm","farmer","terrain_pine","well","mill","workshop","market","granary","hall","bakery","guard_post","lumber","quarry","storehouse"]
 const GRASS := Color("#849952")
 const GRASS_DARK := Color("#516e46")
@@ -34,6 +35,8 @@ var _safe_rect:=Rect2()
 var _occlusions:Array[Rect2]=[]
 var _models:Dictionary={}
 var _scenic_models:Dictionary={}
+var _improvement_models:Dictionary={}
+var _construction_draw_state:Dictionary={}
 var _ground_texture:Texture2D
 var _model_counts:Dictionary={}
 # Manifest-approved exact alpha crop pivots (source PNGs untouched).
@@ -105,6 +108,12 @@ func _ready()->void:
 			var texture:=load(path) as Texture2D
 			if texture!=null and mini(texture.get_width(),texture.get_height())>=48 and maxi(texture.get_width(),texture.get_height())<=1024:
 				_scenic_models[key]=texture
+	for key:String in IMPROVEMENT_KEYS:
+		var path:=MODEL_PATH+key+".png"
+		if ResourceLoader.exists(path):
+			var texture:=load(path) as Texture2D
+			if texture!=null and mini(texture.get_width(),texture.get_height())>=48 and maxi(texture.get_width(),texture.get_height())<=1024:
+				_improvement_models[key]=texture
 	for state:String in ANIM_FPS:
 		var path:=ANIM_BASE+"resident_"+state+".png"
 		if ResourceLoader.exists(path):
@@ -639,7 +648,7 @@ func _draw_map()->void:
 	_render_stats={"visible_tiles":visible,"ground_triangles":ground.indices.size()/3,"detail_triangles":nature.indices.size()/3+banks.indices.size()/3,"scenic_tiles":scenic_count,"scenic_triangles":landscape.indices.size()/3+scenic_banks.indices.size()/3,"brush_triangles":details.indices.size()/3,"trail_triangles":trails.indices.size()/3}
 
 func _model(key:String,at:Vector2,height:float,modulate:=Color.WHITE)->bool:
-	var texture:Texture2D=_scenic_models.get(key,_models.get(key))
+	var texture:Texture2D=_improvement_models.get(key,_scenic_models.get(key,_models.get(key)))
 	if texture==null:return false
 	var width:=height*float(texture.get_width())/maxf(1.0,float(texture.get_height()))
 	draw_texture_rect(texture,Rect2(at-Vector2(width*.5,height*(1.0-2.0/float(texture.get_height()))),Vector2(width,height)),false,modulate)
@@ -750,6 +759,176 @@ func _catalog_size(kind:String)->Vector2i:
 func _building_center(row:Dictionary)->Vector2:
 	return Vector2(float(row.x)+(float(row.width)-1.0)*.5,float(row.y)+(float(row.height)-1.0)*.5)
 
+## Stage visuals use only the real saved progress. They are not additional
+## simulation timers and never change building position, price or footprint.
+func _construction_stage(progress:float)->int:
+	if progress<.34:return 0
+	if progress<.68:return 1
+	return 2
+
+func _construction_working(row:Dictionary)->bool:
+	if not simulation_running or world==null:return false
+	for resident:Dictionary in world.villagers:
+		if bool(resident.alive) and int(resident.work_id)==int(row.id) and String(resident.state)=="Building":return true
+	return false
+
+func _timber(a:Vector2,b:Vector2,width:float)->void:
+	# Three value bands imply aged wood thickness instead of black wire poles.
+	draw_line(a,b,Color("#50402c"),width+1.4,true)
+	draw_line(a,b,Color("#98734b"),maxf(1.8,width-.5),true)
+	draw_line(a-Vector2(.5,.7),b-Vector2(.5,.7),Color("#c6a071"),maxf(1.0,width*.26),true)
+
+func _scaffold(at:Vector2,row:Dictionary,stage:int,upgrading:bool)->void:
+	var halfx:=float(row.width)*.40
+	var halfy:=float(row.height)*.40
+	var post_height:=tile_pixels*(.52 if stage==1 else .88)
+	if upgrading:post_height=tile_pixels*1.02
+	var base:Array[Vector2]=[]
+	var top:Array[Vector2]=[]
+	var beam:=maxf(2.5,tile_pixels*.040)
+	for p:Vector2 in [Vector2(-halfx,-halfy),Vector2(halfx,-halfy),Vector2(halfx,halfy),Vector2(-halfx,halfy)]:
+		var point:=at+_iso(p)
+		base.append(point)
+		top.append(point-Vector2(0,post_height))
+	for i in 4:
+		_prism(base[i],.074,.074,.035,Color("#807967"))
+		_timber(base[i],top[i],beam)
+	for side in [0,1,2,3]:
+		var j:int=(side+1)%4
+		_timber(top[side],top[j],beam)
+		if stage>=2 or upgrading:
+			_timber(base[side].lerp(top[side],.58),base[j].lerp(top[j],.58),beam*.74)
+		if side==1 or side==2:
+			var high:=top[j].lerp(base[j],.07)
+			_timber(base[side].lerp(top[side],.08),high,beam*.69)
+			# Small join pegs highlight structural joints.
+			draw_circle(top[side],beam*.24,Color("#d1b17d"),true,-1,true)
+	if stage>=2 or upgrading:
+		# Ladder and plank staging runs up the visible face.
+		var foot:=base[2].lerp(base[3],.26)+Vector2(0,tile_pixels*.07)
+		var climb:=Vector2(-tile_pixels*.055,-post_height*.95)
+		var spread:=Vector2(tile_pixels*.11,-tile_pixels*.035)
+		_timber(foot,foot+climb,beam*.68)
+		_timber(foot+spread,foot+spread+climb,beam*.68)
+		for i in range(1,5):
+			var p:=foot+climb*float(i)*.18
+			_timber(p,p+spread,beam*.52)
+
+func _site_block(batch:Dictionary,at:Vector2,sx:float,sy:float,height:float,color:Color)->void:
+	var a:=at+_iso(Vector2(-sx,-sy))
+	var b:=at+_iso(Vector2(sx,-sy))
+	var c:=at+_iso(Vector2(sx,sy))
+	var d:=at+_iso(Vector2(-sx,sy))
+	var raised:=Vector2(0,-height*tile_pixels)
+	_poly(batch,PackedVector2Array([b,c,c+raised,b+raised]),color.darkened(.22))
+	_poly(batch,PackedVector2Array([c,d,d+raised,c+raised]),color.darkened(.06))
+	_poly(batch,PackedVector2Array([a+raised,b+raised,c+raised,d+raised]),color.lightened(.12))
+
+func _site_foundation(at:Vector2,row:Dictionary,stage:int)->void:
+	var sx:=float(row.width)*.36
+	var sy:=float(row.height)*.36
+	var p:=PackedVector2Array([at+_iso(Vector2(-sx,-sy)),at+_iso(Vector2(sx,-sy)),at+_iso(Vector2(sx,sy)),at+_iso(Vector2(-sx,sy))])
+	draw_colored_polygon(p,Color(.44,.33,.20,.78))
+	# Distinct farm furrows and real building footprints, never dark fake
+	# neighboring tiles. Farm stages progress from ploughed earth to rows.
+	if String(row.type)=="farm":
+		var rows:=3+stage*2
+		for i in rows:
+			var x:=lerpf(-sx+.06,sx-.06,float(i)/float(rows-1))
+			var a:=at+_iso(Vector2(x,-sy+.05))
+			var b:=at+_iso(Vector2(x,sy-.05))
+			draw_line(a,b,Color("#56402a"),maxf(3.0,tile_pixels*.085),true)
+			draw_line(a-Vector2(0,1),b-Vector2(0,1),Color("#b19a62"),maxf(1.4,tile_pixels*.03),true)
+			if stage>=1:
+				for j in range(2+stage):
+					var q:=a.lerp(b,float(j+1)/float(4+stage))
+					draw_line(q,q-Vector2(tile_pixels*.018,tile_pixels*.055),Color("#8b9a52"),maxf(1.0,tile_pixels*.022),true)
+					draw_line(q,q+Vector2(tile_pixels*.030,-tile_pixels*.043),Color("#a5a95c"),1.4,true)
+		return
+	# Real masonry block row varying size and illumination. Blocks stay
+	# within the inset site footprint even on a 1×1 building.
+	var masonry:=_batch()
+	var corners:Array[Vector2]=[Vector2(-sx,-sy),Vector2(sx,-sy),Vector2(sx,sy),Vector2(-sx,sy)]
+	for i in 4:
+		var j:=(i+1)%4
+		var blocks:=maxi(2,roundi(corners[i].distance_to(corners[j])/.22))
+		for n in blocks:
+			var offset:=corners[i].lerp(corners[j],(float(n)+.5)/float(blocks))
+			var shade:=Color("#949080").lerp(Color("#665f50"),_seed_noise(int(row.id)+i,n,29)*.50)
+			var d:=.09 if float(row.width)>1.0 else .073
+			_site_block(masonry,at+_iso(offset),d,d,.055+float(stage)*.013,shade)
+	# Supply stack on a corner is present while the worksite exists, not
+	# a resource object or a new tracked economy inventory.
+	var stock:=at+_iso(Vector2(-sx*.56,sy*.42))
+	for layer in 2:
+		for i in 3:
+			_site_block(masonry,stock+_iso(Vector2(float(i-1)*.085,0.0))-Vector2(0,float(layer)*tile_pixels*.045),.035,.12,.030,Color("#9a7448").lightened(float(i)*.06))
+	_submit(masonry)
+
+func _partial_model(key:String,front:Vector2,height:float,visible_fraction:float)->bool:
+	var tex:Texture2D=_improvement_models.get(key,_models.get(key))
+	if tex==null:return false
+	var source_size:=Vector2(tex.get_size())
+	var source_h:=source_size.y*clampf(visible_fraction,.24,.84)
+	var width:=height*source_size.x/source_size.y
+	var drawn_h:=height*source_h/source_size.y
+	var bottom:=front+Vector2(0,height*2.0/source_size.y)
+	draw_texture_rect_region(tex,Rect2(bottom-Vector2(width*.5,drawn_h),Vector2(width,drawn_h)),Rect2(Vector2(0,source_size.y-source_h),Vector2(source_size.x,source_h)),Color(.94,.91,.83,1.0))
+	_model_counts["construction_partial_"+key]=int(_model_counts.get("construction_partial_"+key,0))+1
+	return true
+
+func _construction_effects(at:Vector2,row:Dictionary,working:bool)->int:
+	if not working or reduced_motion:return 0
+	# Bounded slow dust, each particle tied to an active real builder.
+	# No timers accumulate offscreen; paused/reduced-motion has zero dust.
+	var count:=3
+	for i in count:
+		var phase:=fmod(_visual_time*.9+float(i)*.31+float(int(row.id)%7)*.19,1.0)
+		var side:=float(i-1)*tile_pixels*.16
+		var p:=at+Vector2(side+phase*tile_pixels*.075,-tile_pixels*(.09+phase*.22))
+		var radius:=tile_pixels*(.020+phase*.035)
+		draw_circle(p,maxf(1.0,radius),Color(.74,.65,.48,.17*sin(phase*PI)),true,-1,true)
+	return count
+
+func _site_progress(at:Vector2,row:Dictionary,stage:int,upgrading:bool,working:bool)->void:
+	var progress:=clampf(float(row.get("progress",0.0)),0.0,1.0)
+	var bar_height:=.48 if stage==0 else (.88 if stage==1 else 1.19)
+	if upgrading:bar_height=1.29
+	if String(row.type)=="farm":bar_height=.49
+	var bar_w:=maxf(42.0,tile_pixels*.62)
+	var bar:=Rect2(at+Vector2(-bar_w*.5,-tile_pixels*bar_height),Vector2(bar_w,7.0))
+	draw_rect(bar.grow(1.0),Color("#b8a575"),false,1.0)
+	draw_rect(bar,Color("#29382e"))
+	draw_rect(Rect2(bar.position,Vector2(bar.size.x*progress,bar.size.y)),Color("#e2bc71") if working else Color("#a28e66"))
+	# Subtle stage ticks, always present even with reduced motion.
+	for fraction in [.34,.68]:
+		var x:float=bar.position.x+bar.size.x*float(fraction)
+		draw_line(Vector2(x,bar.position.y),Vector2(x,bar.end.y),Color(.15,.18,.14,.6),1.0,true)
+
+func _render_construction(row:Dictionary,at:Vector2,front:Vector2,upgrading:bool)->void:
+	var progress:=clampf(float(row.get("progress",0.0)),0.0,1.0)
+	var stage:=_construction_stage(progress)
+	var working:=_construction_working(row)
+	var kind:=String(row.type)
+	if not upgrading:
+		_site_foundation(at,row,stage)
+		if kind!="farm":
+			if stage>=2:
+				var visual_height:=tile_pixels*(1.62 if kind=="house" else 1.22)
+				_partial_model(kind,front if kind=="house" else at,visual_height,.50+progress*.26)
+			if stage>=1:_scaffold(at,row,stage,false)
+	elif kind=="farm":
+		# Upgrade retains the original crop artwork and shows temporary
+		# edge work stakes rather than fictitious extra building footprint.
+		for p:Vector2 in [Vector2(-.65,-.65),Vector2(.65,.65)]:
+			var q:=at+_iso(p)
+			_timber(q,q-Vector2(0,tile_pixels*.20),maxf(2.0,tile_pixels*.025))
+	else:
+		_scaffold(at,row,stage,true)
+	var dust:=_construction_effects(at,row,working)
+	_site_progress(at,row,stage,upgrading,working)
+	_construction_draw_state[int(row.id)]={"stage":stage,"progress":progress,"working":working,"dust":dust,"phase":_visual_time if dust>0 else 0.0,"upgrading":upgrading}
+
 func _building_visual(row:Dictionary,at:Vector2)->void:
 	var kind:=String(row.get("type","house"))
 	var level:=int(row.get("level",1))
@@ -779,19 +958,17 @@ func _building_visual(row:Dictionary,at:Vector2)->void:
 		edged.append(footprint[0])
 		draw_polyline(edged,Color("#f5cf77"),3.5,true)
 	if not complete:
-		_solid_diamond(at,Color("#c69a64"),Color("#6e5843"),.9)
-		_prism(at,.30,.30,.10,Color("#bfa577"))
-		for p:Vector2 in [Vector2(-.3,-.3),Vector2(.3,-.3),Vector2(.3,.3),Vector2(-.3,.3)]:
-			var q:=at+_iso(p)
-			draw_line(q,q-Vector2(0,tile_pixels*.43),Color("#846245"),3.0,true)
-		var progress:=clampf(float(row.get("progress",0.0)),0.0,1.0)
-		var bar:=Rect2(at+Vector2(-tile_pixels*.25,-tile_pixels*.53),Vector2(tile_pixels*.5,5))
-		draw_rect(bar,Color("#314237"))
-		draw_rect(Rect2(bar.position,Vector2(bar.size.x*progress,bar.size.y)),Color("#eac267"))
+		_render_construction(row,at,front,false)
 		return
 	match kind:
 		"house","home":
-			if not _model("house",front,tile_pixels*1.62):_cottage(at,Color("#e2c08a"),Color("#397eae"),1.45)
+			# The same 2×2 footprint and ground pivot; new volume appears
+			# only after the authoritative simulation upgrades this dwelling.
+			var upgraded:=false
+			if level>=2:
+				upgraded=_model("house_tier2",front,tile_pixels*1.78)
+				if upgraded:_model_counts["house"]=int(_model_counts.get("house",0))+1
+			if not upgraded and not _model("house",front,tile_pixels*1.62):_cottage(at,Color("#e2c08a"),Color("#397eae"),1.45)
 		"camp","tent":
 			if not _model("camp",front,tile_pixels*1.33):
 				var tip:=at-Vector2(0,tile_pixels*.56)
@@ -840,9 +1017,7 @@ func _building_visual(row:Dictionary,at:Vector2)->void:
 				_cottage(at,Color("#dfbc87"),roof,1.20 if broad>1.0 else 1.0)
 		_:_cottage(at,Color("#d3b895"),Color("#607e95"))
 	if bool(row.get("upgrading",false)):
-		var bar:=Rect2(at+Vector2(-tile_pixels*.26,-tile_pixels*.84),Vector2(tile_pixels*.52,6))
-		draw_rect(bar,Color("#314237"))
-		draw_rect(Rect2(bar.position,Vector2(bar.size.x*clampf(float(row.get("progress",0.0)),0.0,1.0),bar.size.y)),Color("#eac267"))
+		_render_construction(row,at,front,true)
 	if level>1:
 		var p:=front+Vector2(tile_pixels*.34,-tile_pixels*.24)
 		draw_circle(p,7.2,Color("#755332"),true,-1,true)
@@ -1138,6 +1313,7 @@ func _draw()->void:
 	if world==null or size.x<40 or size.y<40:return
 	_update_projection()
 	_model_counts.clear()
+	_construction_draw_state.clear()
 	_building_hits.clear()
 	_draw_map()
 	var selected:=preview_cell if build_mode and _inside(preview_cell) else selected_cell
@@ -1239,6 +1415,7 @@ func _draw()->void:
 	_render_stats.entity_count=items.size()-_scenic_trees.size()
 	_render_stats.shadow_triangles=shadows.indices.size()/3
 	_render_stats.model_keys=_model_counts.duplicate()
+	_render_stats.construction_sites=_construction_draw_state.duplicate(true)
 	# Selected tile location is still visually obvious above geometry.
 	if _inside(selected):
 		var at:=project_cell(Vector2(selected))
