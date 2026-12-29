@@ -1,0 +1,16 @@
+# One bounded miner master pilot
+The original approved candidate 0.5 resident, farmer, builder, guard and raid atlases are unchanged. A single existing CC0 miner variant from Sprite-studio reproduces the established model silhouette treatment and exact 43-joint source rig rather than inventing a new art style. No commercial source artwork.
+
+- Studio source: Slavs109/Sprite-studio, exact commit 7de9ce2078f1636b03102495f9079fac9a94ce7f, assets/3d/exports-glb/miner.glb. Exact SHA-256 2703df222cb3feccec395e1e5e3347b15b969256cb3d43b0da83ea82f48dffc4 checked against the same commit's citizens/SHA256SUMS. License CC0-1.0 (repository's 3D README). Existing original golden scene from Fablestead-3D-Golden-Art-Pilot.zip exact SHA256 d25d0195b2dd02f1b3edd1eca8ee7af03cd3b89bcb46273a4a1768d00df26667; exact internal scene digest recorded in miner_atlas.json. All source rig actions and weights preserved.
+- Mature head scaling .77 and matte earthy wardrobe processing reuse existing v2/refine_models.py. Pickaxe fully tool-weighted mesh shortened .74 about original tool attachment, keeping grip and actual source joint motion; no bone hierarchy changes.
+- 96 actual Blender Cycles frames (3 states × 8 × 4 directions), same 128 cells, 64,112 pivot, 94 px nominal body, 1024×512 texture; original idle, walk and mine action. Work FPS 8/1.1, based on native miner clip duration; no full skeletal runtime claim. Cell alpha bounds/unique hashes and real bone trajectories measured. All 43-joint source meshes preserved.
+- Runtime selects miner only when authoritative assigned completed quarry; true Mining state and arrived at site plays actual mine; default movement remains distance-linked. Actual active worker faces assigned worksite. Small task-contact dust/stone/wood/steam feedback only during actual work animation, no particles paused or reduced-motion; no simulated transport or cargo. Numeric production feedback is conservative: one actual completed work-cycle attributed to one site across adjacent elapsed ticks, confirmed positive net resource gain (and conversion spend for bakery/market), capped/ambiguous cases suppressed, no simulation writes. Restore and duplicated snapshots cannot replay cues.
+
+Reproduce in an isolated art-source folder with exact miner GLB and original golden scene, from project root:
+```bash
+ROLE=miner ROLE_GLB=/proof/miner.glb V2_BLEND=/proof/miner-mature.blend blender -b /proof/lookdev_villager.blend -t 3 --python-exit-code 1 -P .studio/authoring/anim/v2/refine_models.py
+MINER_BLEND=/proof/miner-refined.blend blender -b /proof/miner-mature.blend -t 3 --python-exit-code 1 -P .studio/authoring/anim/profession_pilot/refine_miner_tool.py
+RESIDENT_FRAMES=/proof/frames RESIDENT_SAMPLES=16 RESIDENT_THREADS=3 blender -b /proof/miner-refined.blend -t 3 --python-exit-code 1 -P .studio/authoring/anim/profession_pilot/render_miner.py
+python .studio/authoring/anim/profession_pilot/pack_miner.py /proof/frames assets/lookdev/animated/profession_pilot /proof/review --model /proof/miner.glb --golden /proof/lookdev_villager.blend
+```
+Only actual native engine images/test runs count as gameplay screenshots; the rig contact sheet/GIF is offline source-art evidence. Exact owner's art approval and Android testing remain outstanding. No expansion to additional profession atlas groups in this pilot.

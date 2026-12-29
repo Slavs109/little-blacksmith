@@ -1,0 +1,92 @@
+{
+  "status": "single bounded miner lookdev pilot, owner exact art approval pending",
+  "source_repo": "Slavs109/Sprite-studio@7de9ce2078f1636b03102495f9079fac9a94ce7f",
+  "source_license": "CC0-1.0",
+  "source_model": "assets/3d/exports-glb/miner.glb",
+  "source_model_sha256": "2703df222cb3feccec395e1e5e3347b15b969256cb3d43b0da83ea82f48dffc4",
+  "golden_scene_sha256": "a7a6afbb2bf85d206f3ce2e046c5995052d641d428964cc6fdb075887ed7ec06",
+  "rig_bones": 43,
+  "head_geometry_scale": 0.77,
+  "tool_geometry_scale": 0.74,
+  "frame_width": 128,
+  "frame_height": 128,
+  "columns": 8,
+  "rows": 4,
+  "pivot": [
+    64,
+    112
+  ],
+  "nominal_visible_height_px": 94,
+  "direction_rows": {
+    "SW": 0,
+    "SE": 1,
+    "NE": 2,
+    "NW": 3
+  },
+  "ortho_scale": 2.48,
+  "states": {
+    "idle": {
+      "texture": "miner_idle.png",
+      "source_action": "idle_miner_rig",
+      "fps": 3,
+      "loop": true,
+      "sha256": "78ad2288c6e9dc429d6e46739c8b4cd4fb7edce0e78f3937151950444f0eb175",
+      "unique_rgba_frames": 32,
+      "bounds": [
+        36,
+        26,
+        92,
+        121
+      ],
+      "bone_excursion": {
+        "root": 0.0,
+        "left": 0.002950263516609098,
+        "right": 0.0029502784285168333,
+        "hand_l": 0.04772931684682522,
+        "hand_r": 0.035779458354442004
+      }
+    },
+    "walk": {
+      "texture": "miner_walk.png",
+      "source_action": "walk_miner_rig",
+      "fps": 12,
+      "loop": true,
+      "sha256": "6f9274a7b51db84b60e19d6a3fd078035c9ae55d4dd79522463d90c43b3b4ad0",
+      "unique_rgba_frames": 32,
+      "bounds": [
+        28,
+        26,
+        99,
+        122
+      ],
+      "bone_excursion": {
+        "root": 0.0,
+        "left": 0.13746732454868008,
+        "right": 0.18917095012016275,
+        "hand_l": 0.46249551647869147,
+        "hand_r": 0.3882545305723729
+      }
+    },
+    "work": {
+      "texture": "miner_work.png",
+      "source_action": "mine_miner_rig",
+      "fps": 7.2727272727272725,
+      "loop": true,
+      "sha256": "e703ec6343429133286810dc8d26a07910f9454ae7581358c92c5d8723cc842f",
+      "unique_rgba_frames": 32,
+      "bounds": [
+        7,
+        12,
+        121,
+        122
+      ],
+      "bone_excursion": {
+        "root": 0.0,
+        "left": 0.021783465297907288,
+        "right": 0.01626854776927154,
+        "hand_l": 0.7973464689951306,
+        "hand_r": 0.8830927105604959
+      }
+    }
+  }
+}

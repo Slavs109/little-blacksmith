@@ -1,0 +1,7 @@
+# Miner and production cue pilot — 0.6 development candidate
+
+The approved master scheme is not replaced. One miner role is derived from the original CC0 studio 43-joint resident model; 96 rendered directional idle, walk and mining frames keep the previous role atlases unchanged. Helmet, beard, apron and articulated pickaxe improve recognition. The solitary miner's render stance moves within the authoritative approach tile so the quarry no longer obscures the body. Production cues are tied to observed work-cycle completion and actual positive stock change; no fake delivery or stock mutation. Reduced motion and pause suppress animation feedback.
+
+Independent review: scoped visual craftsmanship 74/100, UI/UX 76, gameplay clarity 76, average 75; previous scoped 72. Native 1280x720 and 1600x900 evidence demonstrates actual mining, output cues, paid commission and cooldown. This is not a comprehensive production rating or Android evidence. Remaining major polish: clearer ledger rows and resource reserves, distinguish assigned role from ongoing activity, more distinct silhouettes and gameplay-readable animations; full settlement simulation and tactical depth. Do not expand artwork indiscriminately before owner exact-reference approval.
+
+See ASSET_PROVENANCE.md and the original authoring README for dependencies and licensing. Raw Blender/GLB evidence is retained in the private source handoff.
