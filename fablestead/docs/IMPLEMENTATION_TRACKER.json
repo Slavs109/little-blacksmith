@@ -94,6 +94,13 @@
       "status": "tested",
       "acceptance": "Resource stamp, parchment, contrast, preserved UI control layout and stable actions",
       "evidence": "34/34 UI guard, actual 100/100 rendered suite at two resolutions; TEST_REPORT.md"
+    },
+    {
+      "id": "fullscreen-map",
+      "owner": "UX director",
+      "status": "tested",
+      "acceptance": "World covers complete actual viewport, bounded HUD, inspector hidden initially, real touch and safe focus, all old actions",
+      "evidence": "225 fullscreen UI headless + 21 camera; 238 and 34 native GL each of two aspect ratios, ordinary GL 100 each; TEST_REPORT.md"
     }
   ]
 }

@@ -21,7 +21,7 @@ run_isolated() {
         d="$(mktemp -d "$OUT/$test.XXXXXX")"
     fi
     mkdir -p "$d"/{data,config,cache}
-    PAPER_CANDIDATE=1 XDG_DATA_HOME="$d/data" XDG_CONFIG_HOME="$d/config" XDG_CACHE_HOME="$d/cache" "$GODOT" "$@" >"$d/run.log" 2>&1 || { tail -80 "$d/run.log"; return 1; }
+    PAPER_CANDIDATE=1 FABLE_FULLSCREEN_EXPECT_FULL=1 XDG_DATA_HOME="$d/data" XDG_CONFIG_HOME="$d/config" XDG_CACHE_HOME="$d/cache" "$GODOT" "$@" >"$d/run.log" 2>&1 || { tail -80 "$d/run.log"; return 1; }
     # Godot sometimes returns zero on script error: detect engine script errors, not merely exit code.
     if grep -Eq 'SCRIPT ERROR:|Parse Error:|^FAIL[: ]' "$d/run.log"; then tail -80 "$d/run.log"; return 1; fi
     tail -2 "$d/run.log"
@@ -33,7 +33,7 @@ done
 if [[ -f "$ROOT/tests/assets_validation.gd" && -f "$ROOT/assets/studio/manifest.json" ]]; then
     run_isolated assets_validation --headless --path "$ROOT" --fixed-fps 60 --script res://tests/assets_validation.gd
 fi
-for t in "$ROOT"/tests/*_pilot_test.gd "$ROOT"/tests/persona_test.gd "$ROOT"/tests/environment_lookdev_test.gd; do
+for t in "$ROOT"/tests/*_pilot_test.gd "$ROOT"/tests/persona_test.gd "$ROOT"/tests/environment_lookdev_test.gd "$ROOT"/tests/fullscreen_camera_test.gd; do
     [[ -f "$t" ]] || continue
     run_isolated "$(basename "$t" .gd)" --headless --path "$ROOT" --fixed-fps 60 --script "$t"
 done

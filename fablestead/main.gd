@@ -85,6 +85,15 @@ var _speed_buttons := {}
 var _tab_buttons := {}
 var _panels := {}
 var _active_tab := "Build"
+var _header_overlay: PanelContainer
+var _goal_overlay: PanelContainer
+var _zoom_overlay: PanelContainer
+var _status_overlay: PanelContainer
+var _dock_overlay: PanelContainer
+var _inspector: PanelContainer
+var _inspector_title: Label
+var _inspector_close: Button
+var _inspector_scroll: ScrollContainer
 var _resident_list: OptionButton
 var _resident_name: Label
 var _resident_meta: Label
@@ -138,7 +147,7 @@ func _ready() -> void:
 	# first actual construction before time begins, rather than consuming stock
 	# while reading the controls or leaving the phone unattended.
 	set_speed(0)
-	_show_tab("Build")
+	_close_inspector()
 	_refresh()
 	_status.text=_tr("Choose a home plot, build it, then start time.","Elige una parcela, construye una casa y activa el tiempo.")
 
@@ -307,178 +316,213 @@ func _option(keys: Array,display: Array,width:=0) -> OptionButton:
 	return b
 
 func _build_ui() -> void:
-	var background:=ColorRect.new()
-	background.color=Color("#e6dcc5")
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	background.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	add_child(background)
-	var outer:=MarginContainer.new()
-	outer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for key in ["margin_left","margin_right","margin_top","margin_bottom"]:
-		outer.add_theme_constant_override(key,14)
-	add_child(outer)
-	var column:=_vbox(9)
-	outer.add_child(column)
-	_build_header(column)
-	var body:=_hbox(11)
-	body.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	column.add_child(body)
-	_build_map(body)
-	_build_sidebar(body)
-	_build_footer(column)
+	# Full-screen world surface, with bounded, opaque sibling controls. No
+	# transparent full-screen input layer stands between map and gestures.
+	mouse_filter=Control.MOUSE_FILTER_IGNORE
+	_build_map()
+	_build_header()
+	_build_hud()
+	_build_footer()
+	_build_sidebar()
 	_build_new_overlay()
 	_build_dilemma_overlay()
 	_build_settings()
+	resized.connect(_sync_overlay_layout)
+	_sync_overlay_layout()
+	_sync_overlay_layout.call_deferred()
 
-func _build_header(column: VBoxContainer) -> void:
-	var header:=_panel(Color("#fbf4e4"),Color("#ad9c79"),10)
-	column.add_child(header)
+func _safe_insets()->Vector4:
+	# Desktop/test windows have normal inset margins; mobile cutouts may
+	# occupy only one edge. Convert native Android safe area into logical canvas.
+	var inset:=Vector4(10,10,10,10)
+	if OS.get_name()!="Android":return inset
+	var display_safe:=Rect2(DisplayServer.get_display_safe_area())
+	var window_size:=Vector2(DisplayServer.window_get_size())
+	if window_size.x<1.0 or window_size.y<1.0:return inset
+	var local:=Rect2(display_safe.position-Vector2(DisplayServer.window_get_position()),display_safe.size).intersection(Rect2(Vector2.ZERO,window_size))
+	if local.size.x<1.0 or local.size.y<1.0:return inset
+	var scale:=size/window_size
+	inset.x+=maxf(0.0,local.position.x*scale.x)
+	inset.y+=maxf(0.0,local.position.y*scale.y)
+	inset.z+=maxf(0.0,(window_size.x-local.end.x)*scale.x)
+	inset.w+=maxf(0.0,(window_size.y-local.end.y)*scale.y)
+	return inset
+
+func _place_overlay(panel:Control,rect:Rect2)->void:
+	panel.position=rect.position
+	panel.size=rect.size
+
+func _sync_overlay_layout()->void:
+	if not is_instance_valid(_inspector):return
+	var inset:=_safe_insets()
+	var width:=maxf(600.0,size.x-inset.x-inset.z)
+	var dock_h:=56.0
+	var header_h:=64.0
+	var right:=size.x-inset.z
+	var bottom:=size.y-inset.w
+	_place_overlay(_header_overlay,Rect2(inset.x,inset.y,width,header_h))
+	var top:=_header_overlay.position.y+_header_overlay.size.y+8.0
+	_place_overlay(_dock_overlay,Rect2(inset.x,bottom-dock_h,width,dock_h))
+	var dock_y:=_dock_overlay.position.y
+	_place_overlay(_goal_overlay,Rect2(inset.x,top,minf(370.0,width*.37),84.0))
+	var zoom_y:=dock_y-54.0
+	_place_overlay(_zoom_overlay,Rect2(right-266.0,zoom_y,266,46))
+	_place_overlay(_status_overlay,Rect2(inset.x,dock_y-43.0,minf(580.0,width*.48),35))
+	var inspector_width:=minf(374.0,width*.36)
+	_place_overlay(_inspector,Rect2(right-inspector_width,top,inspector_width,maxf(160.0,zoom_y-top-8.0)))
+	# Tell the map its unobscured camera target area without modifying scene,
+	# projection, world positions or the user's current pan/zoom.
+	var safe_right:=_inspector.position.x-8.0 if _inspector.visible else right
+	var safe:=Rect2(inset.x,top,maxf(100.0,safe_right-inset.x),maxf(100.0,zoom_y-top))
+	var occlusions:Array[Rect2]=[_goal_overlay.get_global_rect(),_status_overlay.get_global_rect(),_zoom_overlay.get_global_rect()]
+	if view.has_method("set_safe_area"):view.set_safe_area(safe,occlusions)
+
+func _build_header() -> void:
+	var header:=_panel(Color("#fbf4e4"),Color("#ad9c79"),4)
+	_header_overlay=header
+	header.name="WorldHeader"
+	header.mouse_filter=Control.MOUSE_FILTER_STOP
+	add_child(header)
 	var row:=_hbox(9)
 	header.add_child(row)
 	var brand:=_vbox(1)
-	brand.custom_minimum_size.x=170
+	brand.custom_minimum_size.x=144
 	row.add_child(brand)
-	brand.add_child(_label("Fablestead",29,INK,true))
-	var subtitle:=_label("",14,MUTED)
+	brand.add_child(_label("Fablestead",24,INK,true))
+	var subtitle:=_label("",12,MUTED)
 	_register(subtitle,"A VILLAGE CHRONICLE","CRÓNICA DE ALDEA")
 	brand.add_child(subtitle)
 	for resource: String in RESOURCES:
 		var stock:Array=RESOURCE_PAPERS[resource]
-		var card:=_panel(Color(String(stock[0])),Color("#c8b99a"),7)
+		var card:=_panel(Color(String(stock[0])),Color("#c8b99a"),3)
 		var edge:=card.get_theme_stylebox("panel") as StyleBoxFlat
 		edge.border_color=Color(String(stock[1]))
 		edge.border_width_bottom=2
 		edge.shadow_size=0
 		card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-		card.custom_minimum_size.x=96
+		card.custom_minimum_size.x=92
 		row.add_child(card)
 		var stack:=_vbox(0)
 		card.add_child(stack)
 		var tag:=_label("",15,Color(String(stock[1])))
 		_register(tag,resource.capitalize())
 		stack.add_child(tag)
-		var n:=_label("0",24,INK,true)
+		var n:=_label("0",22,INK,true)
 		stack.add_child(n)
 		n.draw.connect(_resource_stamp.bind(n,resource))
 		_resource_values[resource]=n
-	var date:=_panel(Color("#dce5cb"),Color("#9aab86"),8)
+	var date:=_panel(Color("#dce5cb"),Color("#9aab86"),4)
 	date.custom_minimum_size.x=164
 	row.add_child(date)
 	var stack:=_vbox(1)
 	date.add_child(stack)
-	_date_label=_label("",21,INK,true)
-	_date_sub=_label("",15,MUTED)
+	_date_label=_label("",20,INK,true)
+	_date_sub=_label("",14,MUTED)
 	stack.add_child(_date_label)
 	stack.add_child(_date_sub)
-	var speedbox:=_vbox(3)
-	row.add_child(speedbox)
-	var st:=_label("",14,MUTED)
-	_register(st,"Village time","Tiempo")
-	speedbox.add_child(st)
 	var speedrow:=_hbox(4)
-	speedbox.add_child(speedrow)
+	speedrow.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+	row.add_child(speedrow)
 	for rate: int in [0,1,4]:
-		var b:=_button("II" if rate==0 else "%d×"%rate,"",47,38)
+		var b:=_button("II" if rate==0 else "%d×"%rate,"",47,44)
 		b.toggle_mode=true
+		b.tooltip_text=_tr("Pause","Pausa") if rate==0 else _tr("Time speed","Velocidad")+" "+str(rate)+"×"
 		b.pressed.connect(set_speed.bind(rate))
 		speedrow.add_child(b)
 		_speed_buttons[rate]=b
 
-func _build_map(body: HBoxContainer) -> void:
-	var left:=_vbox(7)
-	left.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	body.add_child(left)
-	var mapcard:=_panel(Color("#e2e6cf"),Color("#a7b191"),7)
-	mapcard.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	left.add_child(mapcard)
-	var mapcol:=_vbox(4)
-	mapcard.add_child(mapcol)
-	var maprow:=_hbox()
-	mapcol.add_child(maprow)
-	var title:=_label("",21,INK,true)
-	_register(title,"The settlement","El poblado")
-	maprow.add_child(title)
-	_map_status=_label("",16,LEAF)
-	_map_status.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	_map_status.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
-	maprow.add_child(_map_status)
+func _build_map() -> void:
 	view=VillageView.new()
 	view.name="VillageView"
-	view.size_flags_vertical=Control.SIZE_EXPAND_FILL
-	view.custom_minimum_size.y=300
+	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	view.mouse_filter=Control.MOUSE_FILTER_STOP
 	view.villager_selected.connect(select_villager)
 	view.building_selected.connect(_select_building)
 	view.site_selected.connect(_select_site)
 	view.zoom_changed.connect(_zoom_indicator)
-	mapcol.add_child(view)
-	var controls:=_hbox(5)
-	mapcol.add_child(controls)
-	var hint:=_label("",14,MUTED)
-	_register(hint,"Drag • Pinch or +/− • Tap a plot to inspect","Arrastra • Pellizca o +/− • Toca parcela")
-	hint.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	hint.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	controls.add_child(hint)
-	var zoom_out:=_button("−","",41,35)
-	zoom_out.name="ZoomOut"
-	zoom_out.pressed.connect(func():view.zoom_by(1.0/1.22))
-	controls.add_child(zoom_out)
-	_zoom_label=_label("100%",15,INK)
-	_zoom_label.custom_minimum_size.x=48
-	_zoom_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-	controls.add_child(_zoom_label)
-	var zoom_in:=_button("+","",41,35)
-	zoom_in.name="ZoomIn"
-	zoom_in.pressed.connect(func():view.zoom_by(1.22))
-	controls.add_child(zoom_in)
-	_view_home=_button("Center","Centro",71,35)
-	_view_home.pressed.connect(_focus_camp)
-	controls.add_child(_view_home)
-	var recap:=_panel(Color("#f7efd8"),Color("#c7b99a"),9)
-	left.add_child(recap)
-	var stack:=_vbox(3)
-	recap.add_child(stack)
+	add_child(view)
+
+func _build_hud()->void:
+	var goal_card:=_panel(Color("#f7efd8"),Color("#c7b99a"),7)
+	_goal_overlay=goal_card
+	goal_card.name="WorldObjective"
+	goal_card.mouse_filter=Control.MOUSE_FILTER_STOP
+	add_child(goal_card)
+	var stack:=_vbox(2)
+	goal_card.add_child(stack)
 	var goalrow:=_hbox(5)
 	stack.add_child(goalrow)
 	_goal=_label("",16,LEAF,true)
 	_goal.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	_goal.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	goalrow.add_child(_goal)
-	_goal_button=_button("Goals","Metas",77,32)
+	_goal_button=_button("Goals","Metas",74,44)
 	_goal_button.name="QuickGoal"
 	_goal_button.pressed.connect(_quick_goal)
 	goalrow.add_child(_goal_button)
 	_goal_progress=ProgressBar.new()
 	_goal_progress.show_percentage=false
-	_goal_progress.custom_minimum_size.y=7
+	_goal_progress.custom_minimum_size.y=6
 	stack.add_child(_goal_progress)
-	_reserve=_label("",14,MUTED)
-	_reserve.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	stack.add_child(_reserve)
-	_report=_label("",15)
-	_report.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	stack.add_child(_report)
-	_event=_label("",14,MUTED)
-	_event.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	stack.add_child(_event)
+	_map_status=_label("",14,LEAF)
+	_map_status.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	stack.add_child(_map_status)
 
-func _build_sidebar(body: HBoxContainer) -> void:
+	var controls_card:=_panel(Color("#f7efd8"),Color("#c7b99a"),2)
+	_zoom_overlay=controls_card
+	controls_card.name="WorldCamera"
+	controls_card.mouse_filter=Control.MOUSE_FILTER_STOP
+	add_child(controls_card)
+	var controls:=_hbox(4)
+	controls_card.add_child(controls)
+	var zoom_out:=_button("−","",44,44)
+	zoom_out.name="ZoomOut"
+	zoom_out.pressed.connect(func():view.zoom_by(1.0/1.22))
+	controls.add_child(zoom_out)
+	_zoom_label=_label("100%",15,INK)
+	_zoom_label.custom_minimum_size.x=48
+	_zoom_label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	_zoom_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+	controls.add_child(_zoom_label)
+	var zoom_in:=_button("+","",44,44)
+	zoom_in.name="ZoomIn"
+	zoom_in.pressed.connect(func():view.zoom_by(1.22))
+	controls.add_child(zoom_in)
+	_view_home=_button("Center","Centro",75,44)
+	_view_home.pressed.connect(_focus_camp)
+	controls.add_child(_view_home)
+
+	_status_overlay=_panel(Color("#f7efd8"),Color("#c7b99a"),6)
+	_status_overlay.name="WorldStatus"
+	_status_overlay.mouse_filter=Control.MOUSE_FILTER_STOP
+	add_child(_status_overlay)
+	_status=_label("",15,MUTED)
+	_status.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	_status.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+	_status_overlay.add_child(_status)
+
+func _build_sidebar() -> void:
 	var side:=_panel()
-	side.custom_minimum_size.x=358
-	body.add_child(side)
+	_inspector=side
+	side.name="WorldInspector"
+	side.mouse_filter=Control.MOUSE_FILTER_STOP
+	add_child(side)
 	var layout:=_vbox(8)
 	side.add_child(layout)
-	for names in [["Build","People","Policies"],["Market","Goals"]]:
-		var tabs:=_hbox(4)
-		layout.add_child(tabs)
-		for name:String in names:
-			var b:=_button(name,"",0,39)
-			b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-			b.toggle_mode=true
-			b.pressed.connect(_show_tab.bind(name))
-			tabs.add_child(b)
-			_tab_buttons[name]=b
+	var title_row:=_hbox(5)
+	layout.add_child(title_row)
+	_inspector_title=_label("",21,INK,true)
+	_inspector_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+	title_row.add_child(_inspector_title)
+	_inspector_close=_button("×","",46,44)
+	_inspector_close.name="CloseInspector"
+	_inspector_close.tooltip_text=_tr("Close inspector","Cerrar panel")
+	_inspector_close.pressed.connect(_close_inspector)
+	title_row.add_child(_inspector_close)
+	layout.add_child(HSeparator.new())
 	var scroll:=ScrollContainer.new()
 	scroll.name="GovernorScroll"
+	_inspector_scroll=scroll
 	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus=true
@@ -495,6 +539,17 @@ func _build_sidebar(body: HBoxContainer) -> void:
 	goals.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	pages.add_child(goals)
 	_panels.Goals=goals
+	_section(goals,"Village report","Informe de aldea")
+	_reserve=_label("",15,MUTED)
+	_reserve.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	goals.add_child(_reserve)
+	_report=_label("",15)
+	_report.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	goals.add_child(_report)
+	_event=_label("",14,MUTED)
+	_event.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	goals.add_child(_event)
+	goals.add_child(HSeparator.new())
 	_section(goals,"Village milestones","Metas de aldea")
 	_goal_rows=_vbox(6)
 	goals.add_child(_goal_rows)
@@ -513,7 +568,8 @@ func _build_sidebar(body: HBoxContainer) -> void:
 	pages.add_child(market)
 	_panels.Market=market
 	_build_market(market)
-	_show_tab("Build")
+	for tab in _panels:_panels[tab].visible=(tab=="Build")
+	_inspector.hide()
 
 func _resource_phrase(cost: Dictionary,mark_missing:=false) -> String:
 	var items:=PackedStringArray()
@@ -998,34 +1054,42 @@ func _build_market(v: VBoxContainer) -> void:
 	note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(note)
 
-func _build_footer(column: VBoxContainer) -> void:
-	var panel:=_panel(Color("#f7f0db"),Color("#c7b99a"),8)
-	column.add_child(panel)
-	var row:=_hbox(7)
+func _build_footer() -> void:
+	var panel:=_panel(Color("#f7f0db"),Color("#c7b99a"),5)
+	_dock_overlay=panel
+	panel.name="WorldDock"
+	panel.mouse_filter=Control.MOUSE_FILTER_STOP
+	add_child(panel)
+	var row:=_hbox(5)
 	panel.add_child(row)
-	_status=_label("",15,MUTED)
-	_status.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-	_status.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-	row.add_child(_status)
-	_slot=_option([1,2,3],["Slot 1","Slot 2","Slot 3"],96)
+	for tab: String in ["Build","People","Policies","Market","Goals"]:
+		var action:=_button(tab,"",78,44)
+		action.name="Dock"+tab
+		action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		action.toggle_mode=true
+		action.pressed.connect(_toggle_tab.bind(tab))
+		row.add_child(action)
+		_tab_buttons[tab]=action
+	row.add_child(VSeparator.new())
+	_slot=_option([1,2,3],["Slot 1","Slot 2","Slot 3"],90)
 	row.add_child(_slot)
-	var b:=_button("Save","Guardar",94)
+	var b:=_button("Save","Guardar",84,44)
 	b.name="SaveButton"
 	b.pressed.connect(func():save_slot(int(_slot.get_item_metadata(_slot.selected))))
 	row.add_child(b)
-	b=_button("Load","Cargar",94)
+	b=_button("Load","Cargar",84,44)
 	b.name="LoadButton"
 	b.pressed.connect(func():load_slot(int(_slot.get_item_metadata(_slot.selected))))
 	row.add_child(b)
-	b=_button("New seed","Nueva semilla",127)
+	b=_button("New seed","Nueva semilla",120,44)
 	b.name="NewSeedButton"
 	b.pressed.connect(_show_new)
 	row.add_child(b)
-	var settings:=_button("Settings","Ajustes",88)
+	var settings:=_button("Settings","Ajustes",84,44)
 	settings.name="SettingsButton"
 	settings.pressed.connect(_show_settings)
 	row.add_child(settings)
-	_language_button=_button("ES","",51)
+	_language_button=_button("ES","",46,44)
 	_language_button.name="LanguageButton"
 	_language_button.pressed.connect(func():set_language("es" if language=="en" else "en"))
 	row.add_child(_language_button)
@@ -1315,13 +1379,30 @@ func _process(delta: float) -> void:
 	view.sync_people()
 	_refresh()
 
+func _toggle_tab(name:String)->void:
+	if _inspector.visible and _active_tab==name:_close_inspector()
+	else:_show_tab(name)
+
+func _close_inspector()->void:
+	if not is_instance_valid(_inspector):return
+	_inspector.hide()
+	for tab in _tab_buttons:_tab_buttons[tab].set_pressed_no_signal(false)
+	# The existing real planned sites remain available to inspect directly.
+	if is_instance_valid(view):view.show_plots(true)
+	_sync_overlay_layout()
+
 func _show_tab(name: String) -> void:
 	if not _panels.has(name): return
+	var changed:=name!=_active_tab or not _inspector.visible
 	_active_tab=name
+	_inspector.show()
+	_inspector_title.text=_tr(name)
 	for tab in _panels:
 		_panels[tab].visible=(tab==name)
 		_tab_buttons[tab].set_pressed_no_signal(tab==name)
+	if changed:_inspector_scroll.scroll_vertical=0
 	if is_instance_valid(view):view.show_plots(name=="Build")
+	_sync_overlay_layout()
 
 func select_villager(id: int) -> void:
 	if sim==null or id<0 or id>=sim.villagers.size():
@@ -1497,9 +1578,10 @@ func new_settlement(world_seed: int,economy: String,difficulty: String) -> void:
 	_selected_upgrade_id=""
 	_active_dilemma_id=""
 	_dilemma_overlay.hide()
+	_active_tab="Build"
+	_close_inspector()
 	view.set_simulation(sim)
 	_refresh_roster()
-	_show_tab("Build")
 	set_speed(0)
 	_refresh()
 	_status.text=_tr("New founding camp · Seed ","Campamento inicial · Semilla ")+str(world_seed)
@@ -1574,6 +1656,7 @@ func load_slot(slot: int) -> bool:
 	_dilemma_overlay.hide()
 	var selected: Variant=data.get("selected_id",0)
 	selected_id=clampi(int(selected) if typeof(selected) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(selected)) else 0,0,sim.villagers.size()-1)
+	_close_inspector()
 	view.set_simulation(sim)
 	_refresh_roster()
 	set_speed(0)
@@ -1596,6 +1679,11 @@ func set_language(lang: String) -> void:
 			else:
 				button.set_item_text(i,_tr(item))
 	_language_button.text="ES" if language=="en" else "EN"
+	_inspector_title.text=_tr(_active_tab)
+	_inspector_close.tooltip_text=_tr("Close inspector","Cerrar panel")
+	for rate in _speed_buttons:
+		_speed_buttons[rate].tooltip_text=_tr("Pause","Pausa") if rate==0 else _tr("Time speed","Velocidad")+" "+str(rate)+"×"
+	_sync_overlay_layout()
 	view.language=language
 	view.queue_redraw()
 	_status.text=_tr("English interface","Interfaz en español · eventos en inglés")

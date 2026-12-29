@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.0-prototype (code 5)
+- Full-root world map with compact resource/time HUD, action dock and contextual closable inspector.
+- HUD-safe labels, unobstructed focus, pan/pinch and pointer routing; no accidental build from inspection.
+- Preserved simulation/artwork and signed package. Actual native code-4 save upgrade, full source/package regression, 744 rendered native checks across both resolutions; Android physical device gates pending.
 ## 0.4.0-prototype (code 4)
 - Native organic meadow shading, softened terrain seams, layered paper edge, styled lanes, clustered varied trees, seasonal accents. Three authentic supplemental private props; all existing artwork preserved.
 - Premium parchment UI, original resource stamp icons and improved contrast while preserving controls and behavior.

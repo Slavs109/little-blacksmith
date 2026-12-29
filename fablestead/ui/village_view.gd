@@ -55,6 +55,11 @@ var _origin := Vector2.ZERO
 var _phase := 0.0
 var _asset_count := 0
 var _displayed_seed := 0
+# HUD-safe geometry is presentation-only. The whole map still draws and
+# handles available input behind the overlay controls; explicit focus
+# places its target in the free viewport without jumping on drawer toggle.
+var _safe_rect:=Rect2()
+var _label_occlusions:Array[Rect2]=[]
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
@@ -86,7 +91,7 @@ func set_simulation(value) -> void:
 	_sites.clear()
 	selected_building=-1
 	selected_site=""
-	pan=Vector2.ZERO
+	pan=_safe_center()-size*.5
 	zoom=1.0
 	center_world=Vector2(10,10)
 	_sync_bounds()
@@ -188,9 +193,25 @@ func show_plots(on: bool) -> void:
 	_plot_markers=on
 	queue_redraw()
 
+func set_safe_area(rect:Rect2,occlusions:Array[Rect2]=[]) -> void:
+	# A drawer or HUD resize changes future framing and label placement,
+	# not the current visual camera, scale, terrain layout or hit geometry.
+	if rect==_safe_rect and occlusions==_label_occlusions:return
+	_safe_rect=rect
+	_label_occlusions=occlusions.duplicate()
+	queue_redraw()
+
+func _safe_area()->Rect2:
+	var full:=Rect2(Vector2.ZERO,size)
+	var safe:=full.intersection(_safe_rect)
+	return safe if safe.size.x>=80 and safe.size.y>=80 else full
+
+func _safe_center()->Vector2:
+	return _safe_area().get_center()
+
 func focus_world(at: Vector2,focus_zoom: float=0.0) -> void:
 	center_world=at
-	pan=Vector2.ZERO
+	pan=_safe_center()-size*.5
 	if focus_zoom>0:
 		zoom=clampf(focus_zoom,.45,2.0)
 	_fit()
@@ -200,7 +221,7 @@ func focus_world(at: Vector2,focus_zoom: float=0.0) -> void:
 
 func zoom_by(factor: float) -> void:
 	if factor>0:
-		_zoom_at(size*.5,zoom*factor)
+		_zoom_at(_safe_center(),zoom*factor)
 
 func _unproject(p: Vector2) -> Vector2:
 	var d:Vector2=p-_origin
@@ -225,9 +246,10 @@ func _pan_by(amount: Vector2) -> void:
 
 func _clamp_pan() -> void:
 	# Bound the center to the playable district, with a little paper margin.
-	var at:=_unproject(size*.5)
+	var anchor:=_safe_center()
+	var at:=_unproject(anchor)
 	var bounded:=Vector2(clampf(at.x,-.5,float(_bounds.x)-.5),clampf(at.y,-.5,float(_bounds.y)-.5))
-	pan+=size*.5-_project(bounded)
+	pan+=anchor-_project(bounded)
 	_fit()
 
 ## Native bounded A* is a visual itinerary only. Actual work, arrivals,
@@ -440,7 +462,10 @@ func _request_label(id:String,text:String,at:Vector2,priority:int,important:=fal
 	if not _on_screen(at,18):return
 	_label_requests.append({"id":id,"text":text,"anchor":at,"priority":priority,"important":important})
 
-func _layout_labels(requests:Array[Dictionary],viewport:Vector2)->Array[Dictionary]:
+func _layout_labels(requests:Array[Dictionary],viewport:Vector2,safe_bounds:=Rect2(),occlusions:Array[Rect2]=[])->Array[Dictionary]:
+	var full:=Rect2(Vector2.ZERO,viewport)
+	var safe:=full.intersection(safe_bounds)
+	if safe.size.x<80 or safe.size.y<80:safe=full
 	var rows:=requests.duplicate()
 	rows.sort_custom(func(a,b):
 		if int(a.priority)==int(b.priority):return String(a.id)<String(b.id)
@@ -451,7 +476,7 @@ func _layout_labels(requests:Array[Dictionary],viewport:Vector2)->Array[Dictiona
 	for row:Dictionary in rows:
 		var fsize:=14 if bool(row.important) else 12
 		var text:=String(row.text).replace("\n"," ")
-		var max_width:=maxf(20.0,viewport.x-12)
+		var max_width:=maxf(20.0,safe.size.x-12)
 		var w:=font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,fsize).x+12.0
 		if w>max_width:
 			while text.length()>1 and font.get_string_size(text+"…",HORIZONTAL_ALIGNMENT_LEFT,-1,fsize).x+12.0>max_width:
@@ -467,12 +492,17 @@ func _layout_labels(requests:Array[Dictionary],viewport:Vector2)->Array[Dictiona
 		for offset in offsets:
 			if offset.length()>MAX_LABEL_OFFSET:continue
 			var p:=desired+offset
-			p.x=clampf(p.x,4.0,maxf(4.0,viewport.x-w-4))
-			p.y=clampf(p.y,4.0,maxf(4.0,viewport.y-h-4))
+			p.x=clampf(p.x,safe.position.x+4.0,maxf(safe.position.x+4.0,safe.end.x-w-4))
+			p.y=clampf(p.y,safe.position.y+4.0,maxf(safe.position.y+4.0,safe.end.y-h-4))
 			if p.distance_to(desired)>MAX_LABEL_OFFSET:continue
 			var rect:=Rect2(p,Vector2(w,h))
-			if rect.end.x>viewport.x-3 or rect.end.y>viewport.y-3:continue
+			if rect.end.x>safe.end.x-3 or rect.end.y>safe.end.y-3:continue
 			var clear:=true
+			for hud:Rect2 in occlusions:
+				if rect.grow(2.0).intersects(hud):
+					clear=false
+					break
+			if not clear:continue
 			for prior:Dictionary in result:
 				if rect.grow(2.0).intersects(prior.rect):
 					clear=false
@@ -483,7 +513,7 @@ func _layout_labels(requests:Array[Dictionary],viewport:Vector2)->Array[Dictiona
 	return result
 
 func _draw_labels()->void:
-	_label_rects=_layout_labels(_label_requests,size)
+	_label_rects=_layout_labels(_label_requests,size,_safe_area(),_label_occlusions)
 	_hidden_label_count=_label_requests.size()-_label_rects.size()
 	var font:=ThemeDB.fallback_font
 	# Leader lines are kept behind labels and bounded to the local displacement.
@@ -985,6 +1015,9 @@ func _gui_input(event:InputEvent) -> void:
 				_multi_touch=true
 				_touch_drag=true
 		else:
+			# Release from a finger that began on a floating control must
+			# never act as a map tap or complete another finger's drag.
+			if not _touches.has(event.index):return
 			var was_single:=_touches.size()==1
 			_touches.erase(event.index)
 			if was_single and not _touch_drag and not _multi_touch:_tap(event.position)

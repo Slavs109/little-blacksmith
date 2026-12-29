@@ -2,7 +2,7 @@
   "schema_version": 1,
   "repository": "Slavs109/little-blacksmith",
   "target_branch": "fablestead-prototype",
-  "inspected_commit": "5d9afaf748e1e0f589a540315b37378096cdad4b",
+  "inspected_commit": "23ec45f2d8679cf80cd17943858f020f76cbe437",
   "mode": "godot",
   "markers": [
     "project.godot",
@@ -19,13 +19,13 @@
     "playtest",
     "ui"
   ],
-  "default_task": "visual",
+  "default_task": "ui",
   "resource_allowlist": [
     "godotengine/godot",
     "gamedev-skills/awesome-gamedev-agent-skills"
   ],
-  "scenario": "Matched fixed-camera 0.3 vs 0.4 seed7 founding/work arrival/constructed settlement: terrain, paths, shadows, UI, pan and pinch, motion and all saves.",
-  "acceptance": "Clearer terrain and UI hierarchy, no change to hit targets, real simulation/saves/input preserved, independent matched native desktop renders, bounded draw cost; actual Android separate.",
+  "scenario": "Fullscreen world on same 0.4 seed at 1280\u00d7720 and 1600\u00d7720; actual plot tap, drawer open/close, pan/pinch, build, settings/dilemma, save/reload.",
+  "acceptance": "Full viewport map behind bounded overlays; default panel closed, active controls still accessible, touch safe, same art/simulation/save, matched native visuals, Android device separate.",
   "native_test": "Run existing 0.2 Godot simulation, founding, UI, audio, legacy migration, asset and new persona/motion tests; Android device remains gated.",
   "art_boundary": "Approved 2D/2.5D isometric paper-craft; do not apply 3D chibi or unlicensed models. Existing draft sprites owner-only; public fallback stays runnable. No mass production before stage gates."
 }

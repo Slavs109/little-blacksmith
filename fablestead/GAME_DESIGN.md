@@ -12,3 +12,6 @@ Default new game starts on mostly empty terrain with autonomous founding settler
 Approved follow-on scope: roads and logistics that affect travel or production, functional local services (e.g. wells/inn/clinic/temples), and exploration revealing useful resource sites. Treat broad systems as staged work: include only real, tested mechanics in this build, keep missing systems explicit instead of adding mock buttons. A complete research/technology tree is a proposed next feature, not yet approved at this checkpoint. The 0.2 priority remains founding, construction/upgrades, camera navigation, early progression, useful production and persistent family/events.
 
 Owner supplied comprehensive Master Game Development Directive during 0.2 work, recorded in docs/PRODUCTION_DIRECTIVE.md. Professional game quality, fun, measured independent review, real signed artifact gates and shared contribution are authoritative. Approved isometric paper-craft style overrides generic fantasy 3D suggestions.
+
+## 0.5 owner-requested full-screen map update
+"The map should take up the whole screen. Update UI". Make the kingdom the primary viewport with compact overlay resources and contextual management, not a permanent dashboard. Keep plot selection and confirmation separate, existing simulator, design, private sprites, accessibility and saves. See docs/FULLSCREEN_UI_SPEC.md.
