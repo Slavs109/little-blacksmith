@@ -25,6 +25,8 @@ var _textures := {}
 var _locations := {}
 var _targets := {}
 var _motion := {} # id -> speed, travel phase, route, mode; never persisted
+var _standing_signature:=""
+var _standing_cache:Dictionary={}
 var _route_grid: AStarGrid2D
 var _route_key := ""
 var _label_rects: Array[Dictionary] = []
@@ -78,6 +80,7 @@ func _ready() -> void:
 		if ResourceLoader.exists(path):
 			var tex:=load(path) as Texture2D
 			if tex!=null:_textures[key]=tex
+	_prepare_resident_variants()
 	resized.connect(queue_redraw)
 
 func set_simulation(value) -> void:
@@ -86,6 +89,8 @@ func set_simulation(value) -> void:
 	_locations.clear()
 	_targets.clear()
 	_motion.clear()
+	_standing_signature=""
+	_standing_cache.clear()
 	_route_grid=null
 	_route_key=""
 	_sites.clear()
@@ -104,12 +109,108 @@ func set_simulation(value) -> void:
 	sync_people(true)
 	queue_redraw()
 
+# Real residents are allocated stable visual standing places around their
+# authoritative building, in the same isometric projection used to draw.
+# Separate home and workplace cohorts mean lunch/shift does not reshuffle
+# a family. Bounded candidates and fallback keep large legacy saves safe.
+func _screen_world_offset(p:Vector2)->Vector2:
+	return Vector2(p.x+2.0*p.y,2.0*p.y-p.x)
+
+func _standing_positions(center:Vector2,count:int,kind:String,planned:Dictionary)->Array[Vector2]:
+	var slots:Array[Dictionary]=[]
+	for row in range(7):
+		for col in range(-4,5):
+			var p:=Vector2(float(col)*.65+float(row%2)*.325,-.76+float(row)*.43)
+			# Keep the tall building silhouette open, and its footprint
+			# entirely clear. Low crop fields allow a closer work apron.
+			var clearance:=.48 if kind=="farm" else .86
+			if absf(p.x)<clearance and p.y<.34:continue
+			var at:=center+_screen_world_offset(p)
+			if at.x<0 or at.y<0 or at.x>_bounds.x-1 or at.y>_bounds.y-1:continue
+			var cell:=Vector2i(at.round())
+			if _route_grid!=null and _route_grid.is_point_solid(cell):continue
+			if planned.has(cell):continue
+			slots.append({"at":at,"score":p.x*p.x+p.y*p.y*.82+maxf(0.0,-p.y)*.12})
+	slots.sort_custom(func(a,b):return float(a.score)<float(b.score))
+	var result:Array[Vector2]=[]
+	for row:Dictionary in slots:
+		if result.size()>=mini(count,48):break
+		result.append(row.at)
+	return result
+
+func _resident_anchors()->Dictionary:
+	# The real clock refreshes five times per second. Reuse the allocation
+	# unless identities, households, jobs, buildings or planned sites change.
+	var key:PackedStringArray=[str(_displayed_seed),_route_key]
+	for h:Dictionary in sim.households:
+		key.append("%d:%d"%[int(h.id),int(h.get("home",-1))])
+	for v:Dictionary in sim.villagers:
+		key.append("%d:%d:%d:%s:%d:%d"%[int(v.id),int(bool(v.alive)),int(v.household),String(v.job),int(v.get("home_x",1)),int(v.get("home_y",1))])
+	for site:Dictionary in _sites:
+		key.append("%s:%d:%d"%[String(site.id),int(site.x),int(site.y)])
+	var signature:="|".join(key)
+	if signature==_standing_signature:return _standing_cache
+	_standing_signature=signature
+	var homes:Dictionary={}
+	var work:Dictionary={}
+	var home_groups:Dictionary={}
+	var work_groups:Dictionary={}
+	var anchors:Dictionary={}
+	var facilities:Dictionary={}
+	var planned:Dictionary={}
+	for site:Dictionary in _sites:
+		planned[Vector2i(int(site.x),int(site.y))]=true
+	for b:Dictionary in sim.buildings:
+		if not facilities.has(String(b.type)):facilities[String(b.type)]=b
+	for v:Dictionary in sim.villagers:
+		if not bool(v.alive):continue
+		var id:=int(v.id)
+		var home:=Vector2(float(v.get("home_x",1)),float(v.get("home_y",1)))
+		var household:=int(v.household)
+		var home_kind:="camp"
+		if household>=0 and household<sim.households.size():
+			var home_id:=int(sim.households[household].get("home",-1))
+			if home_id>=0 and home_id<sim.buildings.size():
+				var b:Dictionary=sim.buildings[home_id]
+				home=Vector2(float(b.x),float(b.y))
+				home_kind=String(b.type)
+		if not home_groups.has(home):home_groups[home]=[]
+		home_groups[home].append(id)
+		anchors[home]=home_kind
+		if WORK_TYPES.has(String(v.job)):
+			var kind:String=WORK_TYPES[String(v.job)]
+			if facilities.has(kind):
+				var b:Dictionary=facilities[kind]
+				var at:=Vector2(float(b.x),float(b.y))
+				if not work_groups.has(at):work_groups[at]=[]
+				work_groups[at].append(id)
+				anchors[at]=kind
+	for index in 2:
+		var cohort:Dictionary=home_groups if index==0 else work_groups
+		var destination:Dictionary=homes if index==0 else work
+		for anchor:Vector2 in cohort:
+			var ids:Array=cohort[anchor]
+			ids.sort()
+			var slots:=_standing_positions(anchor,ids.size(),anchors[anchor],planned)
+			for i in ids.size():
+				var id:=int(ids[i])
+				if i<slots.size():destination[id]=slots[i]
+				else:
+					# Oversized legacy gatherings may exceed the compact
+					# apron. Deterministic bounded fallback is honest.
+					var theta:=float(posmod(id*5,31))*TAU/31.0
+					var radius:=1.3+float(posmod(id,7))*.36
+					destination[id]=_clear_standing_point(anchor+Vector2(cos(theta),sin(theta))*radius)
+	_standing_cache={"homes":homes,"work":work}
+	return _standing_cache
+
 func sync_people(reset := false) -> void:
 	if sim == null:
 		return
 	_sync_bounds()
 	var routes_changed:=_refresh_route_grid()
 	var valid := {}
+	var standing:=_resident_anchors()
 	for v: Dictionary in sim.villagers:
 		var id := int(v.id)
 		if not bool(v.alive):
@@ -118,42 +219,14 @@ func sync_people(reset := false) -> void:
 			_motion.erase(id)
 			continue
 		valid[id] = true
-		var home := Vector2(float(v.get("home_x",1)),float(v.get("home_y",1)))
-		var household := int(v.household)
-		# Prefer the canonical household building rather than relying on saved
-		# derived coordinates. Actual job and time-driven state determine work.
-		if household >= 0 and household < sim.households.size():
-			var h: Dictionary=sim.households[household]
-			var home_id:=int(h.get("home",household))
-			if home_id>=0 and home_id<sim.buildings.size():
-				var b: Dictionary=sim.buildings[home_id]
-				home=Vector2(float(b.x),float(b.y))
+		var home:Vector2=standing.homes.get(id,Vector2(float(v.get("home_x",1)),float(v.get("home_y",1))))
 		var target:=home
-		if v.state in WORK_STATES and WORK_TYPES.has(v.job):
-			var kind: String=WORK_TYPES[v.job]
-			for b: Dictionary in sim.buildings:
-				if b.type==kind:
-					target=Vector2(float(b.x),float(b.y))
-					break
-		# Small individual walking/standing offsets make family/work groups
-		# selectable without changing production, occupation or resource state.
-		var theta:=float(posmod(id*5,17))*TAU/17.0
-		# Spread work groups and camp settlers across walkable visual approaches.
-		# This is presentation spacing, not a second simulation/grid rule.
-		var radius:=.59+float(posmod(id,4))*.20
-		if household>=0 and household<sim.households.size() and int(sim.households[household].get("home",-1))<0:
-			radius=1.0+float(posmod(id,4))*.40
-		if v.state=="Playing":
-			theta+=float(sim.day%7)*.2
-			radius+=.2
-		target+=Vector2(cos(theta),sin(theta))*radius+Vector2(.28,.35)
-		# Clamp the decorative standing point to the playable grid. Its work
-		# identity is still determined solely by the simulation.
+		if v.state in WORK_STATES and standing.work.has(id):target=standing.work[id]
 		target=_clear_standing_point(target)
 		var old_target:Vector2=_targets.get(id,Vector2.INF)
 		_targets[id]=target
 		if reset or not _locations.has(id):
-			_locations[id]=_clear_standing_point(home+Vector2(cos(theta),sin(theta))*radius+Vector2(.28,.35))
+			_locations[id]=_clear_standing_point(home)
 			_motion[id]={"speed":0.0,"phase":float(id)*.93,"route":[],"mode":"idle","goal_mode":"idle","direction":Vector2.ZERO,"transition":0.0}
 		var m:Dictionary=_motion[id]
 		m.goal_mode="work" if v.state in WORK_STATES else "idle"
@@ -595,6 +668,12 @@ func _draw_building(row: Dictionary,at: Vector2,tint: Color) -> void:
 	if int(row.id)==selected_building:
 		draw_arc(at,_tw*.46,0,TAU,32,Color("#f0cb71"),3.0,true)
 	var tall:=_tw*1.30 if kind!="lumber" else _tw*1.43
+	if kind=="house" and level>1:
+		# Real level two comfort/capacity upgrade: paper-cut stone footing
+		# and stepped apron, no additional building or collision claim.
+		var lip:=Vector2(0,_tw*.095)
+		_diamond(at+lip,Color("#9b8f77")*tint,Color("#665a47")*tint)
+		_diamond(at+lip-Vector2(0,_tw*.045),Color("#d9c8a2")*tint,Color("#988469")*tint)
 	if kind=="camp":
 		if not _sprite("camp",at,tall,tint):_camp(at,tall)
 	elif kind=="road":
@@ -613,14 +692,28 @@ func _draw_building(row: Dictionary,at: Vector2,tint: Color) -> void:
 	elif kind=="farm":
 		# A distinct actual crop plot: the original windmill sprite is reserved
 		# for the built mill so an unbuilt production chain is never implied.
-		_diamond(at,Color("#a17d47"),Color("#785b39"))
-		for i in 5:
-			var start:=at+Vector2(-_tw*.36+float(i)*_tw*.14,-_tw*.04-float(i)*_tw*.035)
-			var finish:=start+Vector2(_tw*.29,_tw*.145)
-			draw_line(start,finish,Color("#7f5c38"),2.5,true)
-			for j in 4:
-				var sprout:=start.lerp(finish,float(j)/3.0)
-				draw_line(sprout,sprout-Vector2(1,_tw*.075),Color("#d9c477"),2.0,true)
+		var season:=String(sim.season)
+		var soil:=Color("#967245") if season!="Winter" else Color("#938e76")
+		_diamond(at,soil*tint,Color("#6d5637")*tint)
+		if level>1:
+			_diamond(at,Color("#b49a6b")*tint,Color("#544b32")*tint)
+		var rows:=6 if level>1 else 4
+		var crop:=Color("#cabd73")
+		if season=="Spring":crop=Color("#aebc6d")
+		elif season=="Autumn":crop=Color("#dfbc69")
+		elif season=="Winter":crop=Color("#b4a372")
+		for i in rows:
+			# Isometric furrows in the actual existing field footprint.
+			var local_y:=lerpf(-.34,.34,float(i)/float(rows-1))
+			var start:=at+Vector2((-.34-local_y)*_tw*.5,(-.34+local_y)*_tw*.25)
+			var finish:=at+Vector2((.34-local_y)*_tw*.5,(.34+local_y)*_tw*.25)
+			draw_line(start,finish,Color("#775938")*tint,2.4,true)
+			for j in (5 if level>1 else 4):
+				var sprout:=start.lerp(finish,float(j)/float(4 if level>1 else 3))
+				var stem_h:=_tw*(.034 if season=="Winter" else (.096 if level>1 else .072))
+				draw_line(sprout,sprout-Vector2(1,stem_h),crop*tint,2.0,true)
+				if season!="Winter" and level>1:
+					draw_line(sprout-Vector2(0,stem_h*.4),sprout-Vector2(3,stem_h*.75),crop.darkened(.12)*tint,1.3,true)
 		tall=_tw*.46
 	elif not _sprite(key,at+Vector2(0,3),tall,tint):
 		# Public code-only branch uses clear, purpose-specific native silhouettes.
@@ -636,26 +729,124 @@ func _draw_building(row: Dictionary,at: Vector2,tint: Color) -> void:
 	if level>1:
 		draw_line(at+Vector2(-_tw*.27,2),at+Vector2(_tw*.27,2),Color("#d5ae62"),3.0,true)
 	_building_hits.append({"id":int(row.id),"point":at-Vector2(0,tall*.44),"radius":maxf(19.0,tall*.43)})
+# Small runtime garment variants derived only from the existing private
+# approved cutouts. The original alpha, ink, skin and metal stay untouched.
+# No new external asset files or per-frame image processing.
+const CLOTH_HUES := [0.035,.25,.56,.79,.095]
+const CLOTH_COLORS := [Color("#985944"),Color("#688052"),Color("#54758c"),Color("#88718a"),Color("#b18a53")]
+var _resident_variants:Dictionary={}
+var _wardrobe_pixels:Dictionary={}
+
+func _prepare_resident_variants()->void:
+	for key:String in ["villager","farmer"]:
+		var texture:Texture2D=_textures.get(key)
+		if texture==null:continue
+		var original:=texture.get_image()
+		if original==null or original.is_empty():continue
+		if original.is_compressed() and original.decompress()!=OK:continue
+		original.convert(Image.FORMAT_RGBA8)
+		var mask:PackedVector2Array=[]
+		for y in range(floori(original.get_height()*.45),ceili(original.get_height()*.735)):
+			for x in range(floori(original.get_width()*.30),ceili(original.get_width()*.78)):
+				var c:=original.get_pixel(x,y)
+				# Vest pigment only. Deliberately exclude bright skin, cream
+				# shirt, buckle, dark line work and all facial/hat pixels.
+				if c.a>.75 and c.h<(.068 if key=="farmer" else .055) and c.s>.38 and c.v>.25 and c.v<.79:
+					mask.append(Vector2(x,y))
+		if mask.is_empty():continue
+		_wardrobe_pixels[key]=mask.size()
+		for palette in range(1,CLOTH_HUES.size()):
+			var variant:=original.duplicate() as Image
+			for p:Vector2 in mask:
+				var c:=original.get_pixelv(Vector2i(p))
+				var changed:=Color.from_hsv(CLOTH_HUES[palette],minf(.54,c.s*.81),clampf(c.v*(1.05 if palette==4 else .91),0.0,1.0),c.a)
+				variant.set_pixelv(Vector2i(p),changed)
+			_resident_variants[key+str(palette)]=ImageTexture.create_from_image(variant)
+
+func _resident_style(v:Dictionary)->Dictionary:
+	var id:=int(v.id)
+	var age:=int(v.age)
+	# No gender field exists in the sim; do not infer gender from names.
+	# Small proportions and pigment distinguish actual age and identity.
+	var variation:=float(posmod(id*7+int(v.household)*3,9)-4)*.012
+	var height_scale:=clampf(.54+float(age)*.022,.54,.90) if age<18 else (0.94 if age>=65 else 1.0)
+	height_scale+=variation
+	var palette:=posmod(id*3+int(v.household)*5+_displayed_seed,5)
+	var key:="farmer" if String(v.job)=="farmer" else "villager"
+	if String(v.job)=="merchant":key="merchant"
+	if String(v.job)=="woodcutter":key="woodcutter"
+	var cue:=""
+	match String(v.state):
+		"Eating":cue="meal"
+		"Sleeping":cue="rest"
+		"Recovering":cue="recover"
+		"Foraging":cue="leaf"
+		"Gathering sticks":cue="sticks"
+		"Crafting","Milling grain":cue="work"
+	var m:Dictionary=_motion.get(id,{})
+	var direction:Vector2=m.get("direction",Vector2.ZERO)
+	var facing:float=1.0 if posmod(id,2)==0 else -1.0
+	if absf(direction.x-direction.y)>.08:facing=signf(direction.x-direction.y)
+	return {"key":key,"palette":palette,"height_scale":height_scale,"facing":facing,"cue":cue}
+	
+func _resident_texture(key:String,palette:int)->Texture2D:
+	var variant:Texture2D=_resident_variants.get(key+str(palette))
+	return variant if variant!=null else _textures.get(key)
+
+func _cue_mark(cue:String,at:Vector2,scale:float)->void:
+	# Small state-bound illustrated symbols, no real item, resource,
+	# interaction or new simulation. Do not make a crowd of text badges.
+	var ink:=Color("#4a4c39")
+	var ochre:=Color("#b99a64")
+	match cue:
+		"meal":
+			draw_colored_polygon(PackedVector2Array([at+Vector2(-5,-3)*scale,at+Vector2(5,-3)*scale,at+Vector2(3,1)*scale,at+Vector2(-3,1)*scale]),ochre)
+			draw_line(at+Vector2(-5,-3)*scale,at+Vector2(5,-3)*scale,ink,1.3,true)
+		"rest":
+			draw_arc(at,4.2*scale,.85,TAU-.85,12,Color("#e0d6aa"),2.0,true)
+		"recover":
+			draw_line(at-Vector2(3,0)*scale,at+Vector2(3,0)*scale,Color("#dfcf99"),2.1,true)
+			draw_line(at-Vector2(0,3)*scale,at+Vector2(0,3)*scale,Color("#dfcf99"),2.1,true)
+		"leaf":
+			draw_colored_polygon(PackedVector2Array([at,at+Vector2(-1,-5)*scale,at+Vector2(5,-7)*scale,at+Vector2(4,-2)*scale]),Color("#7b8748"))
+			draw_line(at,at+Vector2(4,-5)*scale,ink,1.0,true)
+		"sticks":
+			draw_line(at+Vector2(-4,1)*scale,at+Vector2(4,-5)*scale,Color("#7c593b"),2.2,true)
+			draw_line(at+Vector2(-4,-1)*scale,at+Vector2(4,1)*scale,ochre,2.0,true)
+		"work":
+			draw_line(at+Vector2(-3,1)*scale,at+Vector2(3,-5)*scale,ink,2.0,true)
+
+
 func _draw_person(v: Dictionary,at: Vector2,tint: Color) -> void:
 	var id:=int(v.id)
-	var child:=int(v.age)<18
-	var h:=_tw*(.67 if not child else .50)
+	var style:=_resident_style(v)
+	var h:=_tw*.67*float(style.height_scale)
 	var pose:=_motion_pose(id)
 	var bob:=float(pose.bob)
 	var tilt:=float(pose.tilt)
-	var key: String="farmer" if v.job=="farmer" else "villager"
-	if v.job=="merchant" and _textures.has("merchant"): key="merchant"
-	if v.job=="woodcutter" and _textures.has("woodcutter"): key="woodcutter"
+	var key:=String(style.key)
 	_ellipse(at,Vector2(h*.26,h*.10),Color(.15,.18,.12,.28))
 	if id==selected_id:
 		draw_arc(at, h*.39,0,TAU,32,Color("#f4d18a"),2.5,true)
 		draw_arc(at,h*.43,0,TAU,32,Color("#49664a"),1.0,true)
-	# Pivot about the actual foot point, preserving the shadow and touch hit.
-	draw_set_transform(at-Vector2(0,bob),tilt,Vector2.ONE)
-	if not _sprite(key,Vector2.ZERO,h,tint):
-		draw_circle(-Vector2(0,h*.70),h*.15,Color("#f2d5ab"),true,-1,true)
-		draw_rect(Rect2(-Vector2(h*.18,h*.55),Vector2(h*.36,h*.48)),Color("#8a9a69"))
+	# Mirrored paper silhouettes follow the actual travel direction. At
+	# rest the neutral transform preserves characteristic ink and scale.
+	draw_set_transform(at-Vector2(0,bob),tilt,Vector2(float(style.facing),1.0))
+	var texture:=_resident_texture(key,int(style.palette))
+	if texture!=null:
+		var width:=h*float(texture.get_width())/maxf(1.0,float(texture.get_height()))
+		draw_texture_rect(texture,Rect2(Vector2(-width*.5,-h),Vector2(width,h)),false,tint)
+	else:
+		draw_circle(-Vector2(0,h*.70),h*.15,Color("#f2d5ab")*tint,true,-1,true)
+		draw_rect(Rect2(-Vector2(h*.18,h*.55),Vector2(h*.36,h*.48)),CLOTH_COLORS[int(style.palette)]*tint)
 	draw_set_transform(Vector2.ZERO,0.0,Vector2.ONE)
+	# Only actual stationary scheduled activities get a low-key symbol.
+	# Sparse repeated cues keep the village readable and never imply new
+	# inventory, object interaction, fatigue physics or crafting effects.
+	if String(pose.mode)!="walk" and String(style.cue)!="" and zoom>=.68 and (id==selected_id or posmod(id,3)==0):
+		var cue_at:=at+Vector2(h*.43,-h*.18)
+		if String(style.cue) in ["rest","recover"]:cue_at=at+Vector2(h*.32,-h*.92)
+		_cue_mark(String(style.cue),cue_at,clampf(_tw/76.0,.65,1.2))
 	_hits.append({"id":id,"point":at-Vector2(0,h*.43),"radius":maxf(18.0,h*.47)})
 
 # Native lookdev is a deterministic presentation layer: continuous shared

@@ -6,6 +6,7 @@ const ECONOMIES = ["mixed", "private", "shared"]
 const DIFFICULTIES = ["easy", "normal", "hard"]
 const RATIONS = ["frugal", "normal", "generous"]
 const PRIORITIES = ["balanced", "food", "wood", "trade"]
+const BUDGETS = ["balanced", "household", "invest"]
 const JOBS = ["farmer", "woodcutter", "artisan", "merchant", "homemaker", "child", "elder", "forager", "gatherer", "miller"]
 const GOODS = ["food", "wood", "tools", "coins", "grain"]
 const NAMES = ["Alden", "Mira", "Rowan", "Elin", "Garrick", "Tessa", "Bram", "Nell", "Ivo", "Sable", "Hugh", "Cora", "Oren", "Faye", "Edric", "Lina", "Finn", "Mae", "Jory", "Wren"]
@@ -54,6 +55,7 @@ func initialize(world_seed: int = 7, economy_mode: String = "mixed", difficulty_
 	population = clampi(population, 12, 20 if founding else MAX_POPULATION)
 	resources = {"food": population * 6, "wood": population * (5 if founding else 3), "tools": population, "coins": population * 8, "grain":0}
 	policies = {"ration": "normal", "tax": 10, "priority": "balanced"}
+	if founding: policies["budget"]="balanced"
 	var rng = RandomNumberGenerator.new()
 	rng.seed = seed
 	var remaining = population
@@ -157,9 +159,23 @@ func set_policy(key: String, value: Variant) -> bool:
 			if typeof(value) != TYPE_INT or value < 0 or value > 30: return false
 		"priority":
 			if typeof(value) != TYPE_STRING or not value in PRIORITIES: return false
+		"budget":
+			if typeof(value)!=TYPE_STRING or not value in BUDGETS: return false
 		_: return false
 	policies[key] = value
 	return true
+
+# Older saves retain their original policy dictionary and unrestricted wages.
+# A reserve only limits automatic municipal payouts, never a confirmed player purchase.
+func budget_policy() -> String:
+	return String(policies.get("budget","household"))
+
+func treasury_reserve() -> int:
+	if not founding or economy=="shared" or budget_policy()=="household":return 0
+	var living_count=0
+	for v in villagers:
+		if v.alive:living_count+=1
+	return living_count*(2 if budget_policy()=="invest" else 1)
 
 func tick(hours: float = 1.0) -> Array[Dictionary]:
 	var reports: Array[Dictionary] = []
@@ -187,6 +203,10 @@ func step_day() -> Dictionary:
 	var merchant_count = 0
 	var meal_income = 0
 	var wage_total = 0
+	var wage_withheld = 0
+	var reserve_withheld = 0
+	var reserve = treasury_reserve()
+	var unpaid: Dictionary = {}
 	var taxes = 0
 	var fed = 0
 	var meal_units = 0
@@ -222,16 +242,28 @@ func step_day() -> Dictionary:
 			"artisan": craft_count += 1
 			"miller": millers+=1
 			"merchant": merchant_count += 1
-		if v.job in ["farmer", "woodcutter", "artisan", "merchant", "miller"] and economy != "shared" and resources.coins >= 2:
-			var wage = 2
-			# Integer tax uses 10-unit increments on every household wage stream, no coin duplication.
-			hh["tax_carry"] = int(hh.get("tax_carry", 0)) + wage * int(policies.tax)
-			var tax = int(hh.tax_carry) / 100
-			hh.tax_carry = int(hh.tax_carry) % 100
-			resources.coins -= wage - tax
-			hh.coins += wage - tax
-			taxes += tax
-			wage_total += wage - tax
+	# Rotate payout order under a reserve so one family is not always last.
+	# Existing household-first and nonfounding worlds retain original order and behavior.
+	if economy!="shared":
+		for index in range(living.size()):
+			var v=living[(index+day)%living.size()] if reserve>0 else living[index]
+			if v.job not in ["farmer","woodcutter","artisan","merchant","miller"]:continue
+			var hh=households[v.household]
+			var wage=2
+			if int(resources.coins)<wage+reserve:
+				# Withholding is foregone payroll, not accumulating a fake debt.
+				unpaid[v.id]=true
+				wage_withheld+=wage
+				if reserve>0 and int(resources.coins)>=wage:reserve_withheld+=wage
+				continue
+			# Taxes are computed only for the wages actually authorized.
+			hh["tax_carry"]=int(hh.get("tax_carry",0))+wage*int(policies.tax)
+			var tax=int(hh.tax_carry)/100
+			hh.tax_carry=int(hh.tax_carry)%100
+			resources.coins-=wage-tax
+			hh.coins+=wage-tax
+			taxes+=tax
+			wage_total+=wage-tax
 	# Public/private harvest enters real storages; excess household food is sold back to the common store.
 	var road_connected=_farm_road_connected()
 	# A linked local road protects grain deliveries; unfinished segments confer no bonus.
@@ -255,7 +287,7 @@ func step_day() -> Dictionary:
 	resources.coins += trade_income
 	for hh in households:
 		var excess = maxi(0, int(hh.food) - hh.members.size() * 3)
-		var sold = mini(excess, int(resources.coins))
+		var sold = mini(excess, maxi(0,int(resources.coins)-reserve))
 		hh.food -= sold
 		hh.coins += sold
 		resources.food = mini(MAX_RESOURCE, int(resources.food) + sold)
@@ -301,7 +333,8 @@ func step_day() -> Dictionary:
 		if founding and not housed and season=="Winter": strain=true
 		v.energy = clampi(int(v.energy) - (12 if strain else -4), 0, 100)
 		v.health = clampi(int(v.health) + (-8 if strain else (3 if clean_water else 2)), 0, 100)
-		v.happiness = clampi(int(v.happiness) + (-5 if strain else ((2+maxi(0,comfort-1)) if meal > 0 else -1)) - (1 if int(policies.tax) >= 25 else 0), 0, 100)
+		var civic_cost = (2 if budget_policy()=="balanced" else 3) if reserve>0 and unpaid.has(v.id) else 0
+		v.happiness = clampi(int(v.happiness) + (-5 if strain else ((2+maxi(0,comfort-1)) if meal > 0 else -1)) - (1 if int(policies.tax) >= 25 else 0)-civic_cost, 0, 100)
 		if v.health == 0:
 			v.alive = false
 			_add_event("Villager lost", "%s died from unmet needs." % v.name)
@@ -348,7 +381,7 @@ func step_day() -> Dictionary:
 	_refresh_dilemma()
 	_assign_jobs()
 	_update_states()
-	last_report = {"day": processed_day, "season": processed_season, "population": alive_count, "fed": fed, "hungry": hungry, "meals": meal_units, "food_produced": food_pooled + private_food, "forage_produced":forage_produced, "grain_produced":grain_produced,"grain_milled":milled,"grain_transport_loss":grain_transport_loss,"farm_road_connected":road_connected, "food_spoiled":food_spoiled,"births":births,"birth_food":births*6, "wood_produced": wood_produced, "tools_produced": crafted, "tax": taxes, "wages": wage_total, "trade_income": trade_income, "exported_tools": exported, "meal_income": meal_income, "heat_used": heat_used, "cold": cold, "change": {}}
+	last_report = {"day": processed_day, "season": processed_season, "population": alive_count, "fed": fed, "hungry": hungry, "meals": meal_units, "food_produced": food_pooled + private_food, "forage_produced":forage_produced, "grain_produced":grain_produced,"grain_milled":milled,"grain_transport_loss":grain_transport_loss,"farm_road_connected":road_connected, "food_spoiled":food_spoiled,"births":births,"birth_food":births*6, "wood_produced": wood_produced, "tools_produced": crafted, "tax": taxes, "wages": wage_total,"treasury_reserve":reserve,"wages_withheld":wage_withheld,"reserve_withheld":reserve_withheld,"unpaid_workers":unpaid.size(), "trade_income": trade_income, "exported_tools": exported, "meal_income": meal_income, "heat_used": heat_used, "cold": cold, "change": {}}
 	for key in GOODS: last_report.change[key] = int(resources[key]) - int(before[key])
 	return last_report.duplicate(true)
 
@@ -388,6 +421,7 @@ func restore(data: Dictionary) -> bool:
 	for key in GOODS:
 		if not _integer(data.resources.get(key,0 if key=="grain" and int(data.version)==1 else null),0,MAX_RESOURCE): return false
 	if data.policies.get("ration") not in RATIONS or data.policies.get("priority") not in PRIORITIES or not _integer(data.policies.get("tax"),0,30): return false
+	if data.policies.has("budget") and (typeof(data.policies.budget)!=TYPE_STRING or data.policies.budget not in BUDGETS):return false
 	var seen = {}
 	for i in range(data.households.size()):
 		var hh = data.households[i]
@@ -431,7 +465,7 @@ func restore(data: Dictionary) -> bool:
 		if typeof(data.last_report.get("cold"))!=TYPE_BOOL or data.last_report.get("season") not in SEASONS or typeof(data.last_report.get("change"))!=TYPE_DICTIONARY: return false
 		for key in GOODS:
 			if not _integer(data.last_report.change.get(key,0 if key=="grain" else null),-MAX_RESOURCE,MAX_RESOURCE): return false
-		for key in ["food_spoiled","forage_produced","grain_produced","grain_milled","grain_transport_loss","births","birth_food"]:
+		for key in ["food_spoiled","forage_produced","grain_produced","grain_milled","grain_transport_loss","births","birth_food","treasury_reserve","wages_withheld","reserve_withheld","unpaid_workers"]:
 			if not _integer(data.last_report.get(key,0),0,MAX_RESOURCE): return false
 	if int(data.version)==2 and typeof(data.get("founding"))!=TYPE_BOOL: return false
 	var new_founding = data.get("founding",false) == true

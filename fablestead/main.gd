@@ -12,6 +12,7 @@ const GOLD := Color("#947044")
 const WARN := Color("#914c39")
 const MAX_SAVE_BYTES := 2*1024*1024
 const RESOURCES := ["food","grain","wood","tools","coins"]
+const TRADE_PRICES := {"food":2,"grain":2,"wood":3,"tools":5}
 # Ethnographic ledger stamps: warm ink on distinct, muted paper stocks.
 # Shapes are original CanvasItem drawings, not font-dependent emoji or new controls.
 const RESOURCE_PAPERS := {
@@ -27,7 +28,7 @@ const SPANISH := {
 	"Farmer":"Agricultor","Forager":"Recolector","Gatherer":"Recolector","Miller":"Molinero","Woodcutter":"Leñador","Artisan":"Artesano","Merchant":"Comerciante","Homemaker":"Cuidador","Child":"Niño","Elder":"Mayor",
 	"Farming":"Cultivando","Foraging":"Recolectando","Gathering sticks":"Recolectando ramas","Milling grain":"Moliendo grano","Tending stores":"Cuidando reservas","Gathering wood":"Leñando","Crafting":"Fabricando","Trading":"Comerciando","Playing":"Jugando","At home":"En casa","Eating":"Comiendo","Sleeping":"Durmiendo","Recovering":"Recuperándose","Deceased":"Fallecido","Resting":"Descansando",
 	"Mixed":"Mixta","Private":"Privada","Shared":"Comunitaria","Easy":"Fácil","Normal":"Normal","Hard":"Difícil",
-	"Frugal":"Austera","Generous":"Generosa","Balanced":"Equilibrada","Trade":"Comercio","People":"Población","Policies":"Políticas","Market":"Mercado","Build":"Obras","Goals":"Metas"
+	"Frugal":"Austera","Generous":"Generosa","Balanced":"Equilibrada","Household first":"Hogares primero","Civic investment":"Inversión cívica","Trade":"Comercio","People":"Población","Policies":"Políticas","Market":"Mercado","Build":"Obras","Goals":"Metas"
 }
 var sim
 var view
@@ -45,6 +46,18 @@ var _goal_button: Button
 var _goal_progress: ProgressBar
 var _goal_focus_id := ""
 var _goal_ready := false
+var _guide_hint: Label
+var _guide_target: Dictionary={}
+var _guide_mode:=""
+var _build_support: Button
+var _upgrade_support: Button
+var _needs: Label
+var _report_action: Button
+var _report_target: Dictionary={}
+var _chronicle: Label
+var _budget: OptionButton
+var _budget_info: Label
+var _trade_hint: Label
 var _reserve: Label
 var _zoom_label: Label
 var _build_list: OptionButton
@@ -149,7 +162,7 @@ func _ready() -> void:
 	set_speed(0)
 	_close_inspector()
 	_refresh()
-	_status.text=_tr("Choose a home plot, build it, then start time.","Elige una parcela, construye una casa y activa el tiempo.")
+	_status.text=_tr("Inspect a plot; only Build spends. Start time when ready.","Revisa parcelas; solo Construir gasta. Activa el tiempo cuando quieras.")
 
 func _tr(en: String, es: String="") -> String:
 	return en if language=="en" else (es if es!="" else String(SPANISH.get(en,en)))
@@ -364,7 +377,7 @@ func _sync_overlay_layout()->void:
 	var top:=_header_overlay.position.y+_header_overlay.size.y+8.0
 	_place_overlay(_dock_overlay,Rect2(inset.x,bottom-dock_h,width,dock_h))
 	var dock_y:=_dock_overlay.position.y
-	_place_overlay(_goal_overlay,Rect2(inset.x,top,minf(370.0,width*.37),84.0))
+	_place_overlay(_goal_overlay,Rect2(inset.x,top,minf(370.0,width*.37),105.0))
 	var zoom_y:=dock_y-54.0
 	_place_overlay(_zoom_overlay,Rect2(right-266.0,zoom_y,266,46))
 	_place_overlay(_status_overlay,Rect2(inset.x,dock_y-43.0,minf(580.0,width*.48),35))
@@ -464,6 +477,10 @@ func _build_hud()->void:
 	_goal_progress.show_percentage=false
 	_goal_progress.custom_minimum_size.y=6
 	stack.add_child(_goal_progress)
+	_guide_hint=_label("",14,MUTED)
+	_guide_hint.name="NextStepHint"
+	_guide_hint.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+	stack.add_child(_guide_hint)
 	_map_status=_label("",14,LEAF)
 	_map_status.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
 	stack.add_child(_map_status)
@@ -540,6 +557,10 @@ func _build_sidebar() -> void:
 	pages.add_child(goals)
 	_panels.Goals=goals
 	_section(goals,"Village report","Informe de aldea")
+	_needs=_label("",16,INK,true)
+	_needs.name="VillageNeeds"
+	_needs.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	goals.add_child(_needs)
 	_reserve=_label("",15,MUTED)
 	_reserve.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	goals.add_child(_reserve)
@@ -549,10 +570,20 @@ func _build_sidebar() -> void:
 	_event=_label("",14,MUTED)
 	_event.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	goals.add_child(_event)
+	_report_action=_button("Review supplies","Revisar suministros",0,44)
+	_report_action.name="ReviewVillageNeed"
+	_report_action.pressed.connect(_open_report_action)
+	goals.add_child(_report_action)
 	goals.add_child(HSeparator.new())
 	_section(goals,"Village milestones","Metas de aldea")
 	_goal_rows=_vbox(6)
 	goals.add_child(_goal_rows)
+	goals.add_child(HSeparator.new())
+	_section(goals,"Recent chronicle","Crónica reciente")
+	_chronicle=_label("",14,MUTED)
+	_chronicle.name="VillageChronicle"
+	_chronicle.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	goals.add_child(_chronicle)
 	var people:=_vbox(6)
 	people.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	pages.add_child(people)
@@ -631,6 +662,11 @@ func _build_construction(v:VBoxContainer) -> void:
 	_build_action.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	_build_action.pressed.connect(_construct)
 	row.add_child(_build_action)
+	_build_support=_button("Review supplies","Revisar suministros",0,44)
+	_build_support.name="ReviewBuildFunding"
+	_build_support.pressed.connect(_open_build_support)
+	v.add_child(_build_support)
+	_build_support.hide()
 	v.add_child(HSeparator.new())
 	_section(v,"Settlement improvements","Mejoras de aldea")
 	_upgrade_list=OptionButton.new()
@@ -655,6 +691,11 @@ func _build_construction(v:VBoxContainer) -> void:
 	_upgrade_action.theme_type_variation=&"LedgerAction"
 	_upgrade_action.pressed.connect(_buy_upgrade)
 	v.add_child(_upgrade_action)
+	_upgrade_support=_button("Review supplies","Revisar suministros",0,44)
+	_upgrade_support.name="ReviewUpgradeRequirement"
+	_upgrade_support.pressed.connect(_open_upgrade_support)
+	v.add_child(_upgrade_support)
+	_upgrade_support.hide()
 	var chain:=_label("",14,MUTED)
 	_register(chain,"Production: crop → grain → mill → food. Wood → workshop → tools.","Producción: cultivo → grano → molino → comida. Madera → taller → herramientas.")
 	chain.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -702,8 +743,11 @@ func _construct() -> void:
 		_status.text=_tr("Plot or supplies unavailable.","Parcela o suministros no disponibles.")
 		_sound("blocked")
 		return
+	var before:Dictionary=sim.resources.duplicate()
 	if sim.build_site(String(row.id)):
-		_status.text=_tr("Construction complete: ","Construcción terminada: ")+_site_name(row)
+		_status.text=_tr("Built: ","Construido: ")+_site_name(row)+" · "+_tr("Spent: ","Coste: ")+_resource_phrase(row.cost)
+		if row.type=="scout":
+			_status.text=_tr("Woodland surveyed: ","Bosque explorado: ")+_resource_phrase({"wood":maxi(0,int(sim.resources.wood)-int(before.wood)),"tools":maxi(0,int(sim.resources.tools)-int(before.tools))})
 		_sound("build_stone" if row.type in ["road","well"] else ("reward" if row.type=="scout" else "build_wood"))
 		for b:Dictionary in sim.buildings:
 			if String(b.get("site_id",""))==String(row.id):
@@ -731,8 +775,7 @@ func _upgrade_name(row:Dictionary)->String:
 func _upgrade_detail_text(row:Dictionary)->String:
 	var original:=String(row.get("detail",""))
 	if language=="en":return original
-	# Numeric level consequences stay verbatim when not fully translated.
-	return original+" (EN)"
+	return String({"house":"Espacio para dos personas más, comodidad y protección del frío.","farm":"Los agricultores cosechan más comida y grano.","granary":"Protege cuatro días adicionales de comida contra pérdidas.","workshop":"Cada artesano fabrica una herramienta extra usando dos unidades de madera por herramienta.","market":"Exporta herramientas por una moneda extra cada una."}.get(String(row.get("type","")),original+" (EN)"))
 
 func _current_upgrade()->Dictionary:
 	if sim==null or not sim.has_method("upgrades"):return {}
@@ -758,7 +801,7 @@ func _buy_upgrade()->void:
 	var row:=_current_upgrade()
 	if row.is_empty() or not bool(row.get("available",false)):return
 	if sim.buy_upgrade(String(row.id)):
-		_status.text=_tr("Improvement complete: ","Mejora terminada: ")+_upgrade_name(row)
+		_status.text=_tr("Improved: ","Mejora: ")+_upgrade_name(row)+" · "+_tr("Spent: ","Coste: ")+_resource_phrase(row.cost)
 		_sound("upgrade")
 		view.queue_redraw()
 		_refresh()
@@ -795,6 +838,98 @@ func _set_dynamic_options(control:OptionButton,rows:Array,selected:String,title_
 	if control.selected!=index:control.select(index)
 	return ids[index]
 
+func _shortfall(cost:Dictionary)->Dictionary:
+	var result:Dictionary={}
+	for key in cost:
+		var missing:=maxi(0,int(cost[key])-int(sim.resources.get(key,0)))
+		if missing>0:result[key]=missing
+	return result
+
+func _remaining_after(cost:Dictionary)->String:
+	var remaining:Dictionary={}
+	for key in cost:remaining[key]=maxi(0,int(sim.resources.get(key,0))-int(cost[key]))
+	return _resource_phrase(remaining)
+
+func _site_by_id(id:String)->Dictionary:
+	for row:Dictionary in sim.build_options():
+		if String(row.id)==id and not bool(row.get("built",false)):return row
+	return {}
+
+func _site_by_type(kind:String)->Dictionary:
+	for row:Dictionary in sim.build_options():
+		if String(row.type)==kind and not bool(row.get("built",false)):return row
+	return {}
+
+func _has_structure(kind:String)->bool:
+	return sim.buildings.any(func(b):return String(b.type)==kind)
+
+func _missing_upgrade_site(row:Dictionary)->Dictionary:
+	var id:=String(row.get("id",""))
+	if id not in ["granary","workshop","market"] or int(row.get("level",0))>=int(row.get("max_level",1)):return {}
+	if id=="granary" and not bool(sim.founding):return {}
+	if _has_structure(id):return {}
+	return _site_by_type(id)
+
+func _open_site(id:String)->void:
+	if _site_by_id(id).is_empty():return
+	_select_site(id)
+	# Explicit guide/prerequisite navigation should show the selected project's
+	# costs and Build control, even from a scrolled same-tab inspector.
+	_inspector_scroll.scroll_vertical=0
+	_locate_site()
+
+func _open_market_review(resource:String,amount:int,buying:bool)->void:
+	# Preselect an actual item/quantity from existing trade controls. This
+	# merely opens the ledger; only Buy or Sell may change stocks.
+	_show_tab("Market")
+	_choose_metadata(_trade_resource,resource)
+	var cap:=int(sim.resources.coins)/int(TRADE_PRICES[resource]) if buying else int(sim.resources[resource])
+	var quantity:=1
+	for q:int in [1,5,10]:
+		if q<=amount and q<=cap:quantity=q
+	_choose_metadata(_trade_quantity,quantity)
+	_refresh_trade()
+	_status.text=_tr("Review the trade. Confirm Buy or Sell to spend.","Revisa el intercambio. Confirma Comprar o Vender.")
+
+func _open_shortfall(cost:Dictionary)->void:
+	var missing:=_shortfall(cost)
+	if missing.is_empty():return
+	# If coin is the bottleneck, find existing tradeable stock not required
+	# by this project, preferring tools/grain before essential food/timber.
+	if missing.has("coins"):
+		var living:=0
+		for v:Dictionary in sim.villagers:living+=int(v.alive)
+		for good:String in ["tools","grain","wood","food"]:
+			var reserve:=0
+			match good:
+				"tools":reserve=ceili(float(living)/2.0)
+				"wood":reserve=living
+				"food":reserve=living*4
+			var surplus:=int(sim.resources[good])-maxi(reserve,int(cost.get(good,0)))
+			if surplus>0:
+				var needed:=ceili(float(missing.coins)/float(int(TRADE_PRICES[good])-1))
+				_open_market_review(good,mini(surplus,needed),false)
+				_status.text=_tr("Review surplus for funding; no sale yet.","Revisa excedentes para financiar; aún no hay venta.")
+				return
+		_show_tab("Market")
+		_status.text=_tr("No clear surplus. Review trade or gather first.","Sin excedente claro. Revisa comercio o recolecta.")
+		return
+	for good:String in ["wood","tools","food","grain"]:
+		if missing.has(good):
+			_open_market_review(good,int(missing[good]),true)
+			return
+
+func _open_build_support()->void:
+	var row:=_current_site()
+	if not row.is_empty():_open_shortfall(row.cost)
+
+func _open_upgrade_support()->void:
+	var row:=_current_upgrade()
+	if row.is_empty():return
+	var prerequisite:=_missing_upgrade_site(row)
+	if not prerequisite.is_empty():_open_site(String(prerequisite.id))
+	else:_open_shortfall(row.cost)
+
 func _refresh_construction()->void:
 	if sim==null or not is_instance_valid(_build_list):return
 	var sites:Array=[]
@@ -808,11 +943,18 @@ func _refresh_construction()->void:
 		_build_detail.text=""
 		_build_cost.text=""
 		_build_action.disabled=true
+		_build_support.hide()
 	else:
 		_build_title.text=_site_name(row)
 		_build_detail.text=_site_detail(row)
 		_build_cost.text=_tr("Cost: ","Coste: ")+_resource_phrase(row.get("cost",{}),true)
 		_build_action.disabled=not bool(row.get("available",false))
+		var short:=_shortfall(row.cost)
+		if bool(row.available):
+			_build_cost.text+="
+"+_tr("After: ","Quedan: ")+_remaining_after(row.cost)
+		_build_cost.add_theme_color_override("font_color",WARN if not short.is_empty() else INK)
+		_build_support.visible=not short.is_empty()
 		if _selected_building_id<0:view.selected_site=String(row.id)
 	var upgrades:Array=[]
 	if sim.has_method("upgrades"):
@@ -824,10 +966,22 @@ func _refresh_construction()->void:
 		_upgrade_detail.text=_tr("Construction unlocks meaningful improvements.","Construir desbloquea mejoras reales.")
 		_upgrade_cost.text=""
 		_upgrade_action.disabled=true
+		_upgrade_support.hide()
 	else:
 		_upgrade_title.text=_upgrade_name(u)+" · "+_tr("Lv.","Nv.")+str(int(u.get("level",0)))+"/"+str(int(u.get("max_level",0)))
 		_upgrade_detail.text=_upgrade_detail_text(u)
-		_upgrade_cost.text=_tr("Complete","Completa") if int(u.get("level",0))>=int(u.get("max_level",1)) else _tr("Cost: ","Coste: ")+_resource_phrase(u.get("cost",{}),true)
+		var complete:=int(u.get("level",0))>=int(u.get("max_level",1))
+		var prerequisite:=_missing_upgrade_site(u)
+		var shortage:=_shortfall(u.cost)
+		_upgrade_cost.text=_tr("Complete","Completa") if complete else _tr("Cost: ","Coste: ")+_resource_phrase(u.get("cost",{}),true)
+		if not complete:
+			if not prerequisite.is_empty():_upgrade_cost.text+="
+"+_tr("First build: ","Construye primero: ")+_site_name(prerequisite)
+			elif bool(u.available):_upgrade_cost.text+="
+"+_tr("After: ","Quedan: ")+_remaining_after(u.cost)
+		_upgrade_cost.add_theme_color_override("font_color",WARN if not complete and (not shortage.is_empty() or not prerequisite.is_empty()) else INK)
+		_upgrade_support.visible=not complete and (not prerequisite.is_empty() or not shortage.is_empty())
+		_upgrade_support.text=_tr("Locate prerequisite","Localizar requisito") if not prerequisite.is_empty() else _tr("Review supplies","Revisar suministros")
 		_upgrade_action.disabled=not bool(u.get("available",false))
 
 func _goal_name(row:Dictionary)->String:
@@ -839,25 +993,64 @@ func _goal_detail(row:Dictionary)->String:
 	return String({"reserve":"Almacena 8 días de comida pública.","improve":"Completa una mejora de la aldea.","winter":"Conserva al 80% de los habitantes originales durante el invierno."}.get(String(row.id),String(row.get("detail",""))+" (EN)"))
 
 func _claim_goal(id:String)->void:
+	var before:Dictionary=sim.resources.duplicate()
 	if sim.has_method("claim_goal") and sim.claim_goal(id):
-		_status.text=_tr("Milestone reward collected.","Recompensa de meta recogida.")
+		var gain:Dictionary={}
+		for key:String in RESOURCES:
+			var amount:=int(sim.resources[key])-int(before[key])
+			if amount>0:gain[key]=amount
+		_status.text=_tr("Reward collected: ","Premio recogido: ")+_resource_phrase(gain)
 		_sound("reward")
 		_refresh()
 
 func _quick_goal()->void:
-	if _goal_focus_id=="founding_home":
-		_show_tab("Build")
-		if sim.has_method("build_options"):
-			for row:Dictionary in sim.build_options():
-				if row.type=="house" and not bool(row.get("built",false)):
-					_select_site(String(row.id))
-					_locate_site()
-					break
-		return
-	if _goal_ready and _goal_focus_id!="":
-		_claim_goal(_goal_focus_id)
-	else:
-		_show_tab("Goals")
+	match _guide_mode:
+		"site":_open_site(String(_guide_target.get("id","")))
+		"fund":_open_shortfall(_guide_target.get("cost",{}))
+		"start":
+			_close_inspector()
+			set_speed(1)
+			_status.text=_tr("Village time started at 1×. Watch supplies.","Tiempo activo a 1×. Vigila las reservas.")
+		_:
+			if _goal_ready and _goal_focus_id!="":_claim_goal(_goal_focus_id)
+			else:_show_tab("Goals")
+
+func _founding_guide()->bool:
+	if not bool(sim.founding):return false
+	var stages:Array[String]=["house","farm","lumber","mill"]
+	var completed:=0
+	for kind:String in stages:
+		completed+=int(_has_structure(kind))
+	for i:int in stages.size():
+		var kind:=stages[i]
+		if _has_structure(kind):continue
+		var row:=_site_by_type(kind)
+		if row.is_empty():continue
+		_goal_focus_id="founding_home" if kind=="house" else "founding_"+kind
+		_goal_ready=false
+		_guide_target=row
+		_guide_mode="site" if bool(row.available) else "fund"
+		var title:String=String({"house":_tr("First shelter","Primer refugio"),"farm":_tr("Grow food & grain","Cultiva comida y grano"),"lumber":_tr("Gather timber","Recoge madera"),"mill":_tr("Mill the grain","Muele el grano")}[kind])
+		_goal.text="%d/4 · %s"%[i+1,title]
+		_goal_progress.max_value=4
+		_goal_progress.value=completed
+		_goal_button.text=_tr("Build","Obras") if row.available else _tr("Fund","Fondos")
+		_guide_hint.text=(_tr("Cost: ","Coste: ")+_resource_phrase(row.cost)) if row.available else (_tr("Need: ","Falta: ")+_resource_phrase(_shortfall(row.cost)))
+		_guide_hint.add_theme_color_override("font_color",INK if row.available else WARN)
+		return true
+	# Start is explicit and offered only at first-day founding (not after any
+	# subsequent user pause or a modal while time is progressing).
+	if completed==4 and int(sim.day)==1 and float(sim.hour)<=8.01 and sim.last_report.is_empty() and speed==0:
+		_guide_mode="start"
+		_goal_focus_id="founding_time"
+		_goal_ready=false
+		_goal.text=_tr("4/4 · Starter village ready","4/4 · Aldea inicial lista")
+		_goal_progress.max_value=4
+		_goal_progress.value=4
+		_goal_button.text=_tr("Start 1×","Inicio 1×")
+		_guide_hint.text=_tr("Let workers produce supplies.","Deja trabajar a los habitantes.")
+		return true
+	return false
 
 func _goal_widget(id:String)->Dictionary:
 	if _goal_widgets.has(id):return _goal_widgets[id]
@@ -894,7 +1087,7 @@ func _refresh_goals()->void:
 	var active:Dictionary={}
 	for g:Dictionary in goals:
 		var w:=_goal_widget(String(g.id))
-		w.title.text=_goal_name(g)+" · %d/%d"%[int(g.current),int(g.target)]
+		w.title.text=_goal_name(g)+" · %d/%d"%[mini(int(g.current),int(g.target)),int(g.target)]
 		w.detail.text=_goal_detail(g)
 		w.progress.max_value=maxf(1.0,float(g.target))
 		w.progress.value=float(g.current)
@@ -909,19 +1102,17 @@ func _refresh_goals()->void:
 		_goal_progress.max_value=1
 		_goal_progress.value=1 if not goals.is_empty() else 0
 	else:
-		_goal.text=_goal_name(active)+" · %d/%d"%[int(active.current),int(active.target)]
+		_goal.text=_goal_name(active)+" · %d/%d"%[mini(int(active.current),int(active.target)),int(active.target)]
 		_goal_progress.max_value=maxf(1.0,float(active.target))
 		_goal_progress.value=float(active.current)
 	_goal_button.text=_tr("Claim","Premio") if _goal_ready else _tr("Goals","Metas")
-	# A clear first action is derived from the real settlement, not an extra
-	# fictional reward or hidden scripted objective.
-	if bool(sim.founding) and not sim.buildings.any(func(b):return b.type=="house"):
-		_goal_focus_id="founding_home"
-		_goal_ready=false
-		_goal.text=_tr("First shelter · 0/1 homes","Primer refugio · 0/1 casas")
-		_goal_progress.max_value=1
-		_goal_progress.value=0
-		_goal_button.text=_tr("Build","Obras")
+	_guide_mode=""
+	_guide_target={}
+	_guide_hint.add_theme_color_override("font_color",MUTED)
+	_guide_hint.text=_tr("Claim the earned reward.","Recoge el premio ganado.") if _goal_ready else _tr("Review your village & milestones.","Revisa tu aldea y metas.")
+	_goal_button.theme_type_variation=&"LedgerAction" if _goal_ready else &""
+	if _founding_guide():
+		_goal_button.theme_type_variation=&"LedgerAction" if _guide_mode in ["site","start"] else &""
 
 func _build_people(v: VBoxContainer) -> void:
 	_section(v,"Village register","Registro de aldea")
@@ -1009,6 +1200,16 @@ func _build_policies(v: VBoxContainer) -> void:
 	_tax_up=_button("+5","",59,43)
 	_tax_up.pressed.connect(func():_policy("tax",mini(30,int(sim.policies.tax)+5)))
 	row.add_child(_tax_up)
+	_section(v,"Civic budget","Presupuesto cívico")
+	_budget=_option(["balanced","household","invest"],["Balanced","Household first","Civic investment"])
+	_budget.name="BudgetPolicy"
+	_budget.item_selected.connect(func(index:int):_policy("budget",String(_budget.get_item_metadata(index))))
+	v.add_child(_budget)
+	_budget_info=_label("",15,MUTED)
+	_budget_info.name="BudgetExplanation"
+	_budget_info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_budget_info)
+
 	label=_label("",16)
 	_register(label,"Work priorities","Prioridad laboral")
 	v.add_child(label)
@@ -1039,6 +1240,10 @@ func _build_market(v: VBoxContainer) -> void:
 	_trade_info=_label("",19,INK,true)
 	_trade_info.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(_trade_info)
+	_trade_hint=_label("",15,MUTED)
+	_trade_hint.name="TradeAffordability"
+	_trade_hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_trade_hint)
 	var row:=_hbox(6)
 	v.add_child(row)
 	_buy=_button("Buy","Comprar",0,48)
@@ -1361,6 +1566,7 @@ func set_speed(rate: int) -> void:
 		_speed_buttons[r].set_pressed_no_signal(r==rate)
 	_tick_clock=0.0
 	_refresh_clock()
+	if sim!=null and is_instance_valid(_goal_rows):_refresh_goals()
 
 func _process(delta: float) -> void:
 	if sim==null or speed==0:
@@ -1452,26 +1658,87 @@ func _refresh() -> void:
 	for hh:Dictionary in sim.households:
 		if int(hh.get("home",-1))>=0:housed+=1
 	_map_status.text="%d %s · %d/%d %s"%[population,_tr("residents","habitantes"),housed,sim.households.size(),_tr("housed families","familias alojadas")]
-	var target:=population*Simulation.SEASON_LENGTH
-	_reserve.text="%s %d / %d · %s %d"%[_tr("Winter public food","Comida pública invernal"),int(sim.resources.food),target,_tr("Wood","Madera"),int(sim.resources.wood)]
-	var report: Dictionary=sim.last_report
-	if report.is_empty():
-		_report.text=_tr("Founding plan: shelter → farm & woodlot → mill.","Plan inicial: vivienda → campo y bosque → molino.")
-	else:
-		var changes:Dictionary=report.get("change",{})
-		_report.text=_tr("Yesterday","Ayer")+" · %s %+d  %s %+d  %s %+d  %d %s"%[_tr("Food"),int(changes.get("food",0)),_tr("Grain"),int(changes.get("grain",0)),_tr("Wood"),int(changes.get("wood",0)),int(report.get("hungry",0)),_tr("hungry","hambrientos")]
-		_reserve.text+=" · "+_tr("Milled","Molido")+" "+str(int(report.get("grain_milled",0)))+" · "+_tr("Lost in transit","Perdido en ruta")+" "+str(int(report.get("grain_transport_loss",0)))
-	if sim.events.is_empty():
-		_event.text=""
-	else:
-		var event:Dictionary=sim.events[-1]
-		_event.text=(_tr("Event","Evento (EN)")+" · "+String(event.title)+": "+String(event.detail))
+	_refresh_village_report(population,housed)
 	_refresh_selected()
 	_refresh_policy()
 	_refresh_trade()
 	_refresh_construction()
 	_refresh_goals()
 	_refresh_dilemma()
+
+func _refresh_village_report(population:int,housed:int)->void:
+	var severe:=0
+	var health_sum:=0
+	for person:Dictionary in sim.villagers:
+		if bool(person.alive):
+			severe+=int(int(person.hunger)>=65)
+			health_sum+=int(person.health)
+	_needs.text=_tr("Wellbeing · %d%% avg health · %d high hunger","Bienestar · %d%% salud media · %d hambre alta")%[roundi(float(health_sum)/maxi(1,population)),severe]
+	_needs.add_theme_color_override("font_color",WARN if severe>0 else INK)
+	var target:=population*Simulation.SEASON_LENGTH
+	_reserve.text=_tr("Public food %d/%d winter target · Wood %d","Comida pública %d/%d meta invernal · Madera %d")%[int(sim.resources.food),target,int(sim.resources.wood)]
+	_reserve.text+="
+"+_tr("≈%d normal-ration days; public stock only.","≈%d días de ración normal; solo reserva pública.")%floori(float(sim.resources.food)/maxi(1,population))
+	var report:Dictionary=sim.last_report
+	if report.is_empty():
+		_report.text=_tr("Daily ledger appears after the first day. Workers gather and produce while time runs.","El informe diario aparece tras el primer día. Los trabajadores recolectan y producen con el tiempo activo.")
+	else:
+		var changes:Dictionary=report.get("change",{})
+		_report.text=_tr("Day %d · Food made %d · Meals %d · Spoiled %d
+Net food %+d · Grain %+d · Wood %+d
+Tools %+d · Coins %+d
+Milled %d · Grain loss %d · No meal %d","Día %d · Comida producida %d · Raciones %d · Perdida %d
+Comida neta %+d · Grano %+d · Madera %+d
+Herramientas %+d · Monedas %+d
+Molido %d · Grano perdido %d · Sin ración %d")%[int(report.day),int(report.get("food_produced",0)),int(report.get("meals",0)),int(report.get("food_spoiled",0)),int(changes.get("food",0)),int(changes.get("grain",0)),int(changes.get("wood",0)),int(changes.get("tools",0)),int(changes.get("coins",0)),int(report.get("grain_milled",0)),int(report.get("grain_transport_loss",0)),int(report.get("hungry",0))]
+		if report.has("treasury_reserve"):
+			_report.text+="
+"+_tr("Budget reserve %d · pay withheld %d (%d workers)
+Due to reserve: %d coins","Reserva presup. %d · salario retenido %d (%d trabajadores)
+Por reserva: %d monedas")%[int(report.get("treasury_reserve",0)),int(report.get("wages_withheld",0)),int(report.get("unpaid_workers",0)),int(report.get("reserve_withheld",0))]
+	if sim.events.is_empty():
+		_event.text=""
+		_chronicle.text=_tr("No events recorded.","Sin eventos registrados.")
+	else:
+		var event:Dictionary=sim.events[-1]
+		_event.text=(_tr("Event","Evento (EN)")+ " · "+String(event.title)+": "+String(event.detail))
+		var entries:=PackedStringArray()
+		var first:=maxi(0,sim.events.size()-6)
+		for idx:int in range(sim.events.size()-1,first-1,-1):
+			var e:Dictionary=sim.events[idx]
+			entries.append(_tr("Day %d","Día %d")%int(e.day)+" · "+String(e.title)+"
+"+String(e.detail))
+		_chronicle.text=(_tr("Recent events","Eventos recientes (EN)"))+"
+"+("
+
+".join(entries))
+	# One nonspending next action based on actual public stocks and needs.
+	_report_target={}
+	_report_action.visible=true
+	var action_site:Dictionary={}
+	if (severe>0 or int(sim.resources.food)<population) and population>0:
+		action_site=_site_by_type("farm")
+		if action_site.is_empty():
+			_report_action.text=_tr("Review food trade","Revisar compra de comida")
+			_report_target={"kind":"market","resource":"food","amount":maxi(1,population-int(sim.resources.food))}
+	elif bool(report.get("cold",false)) or int(sim.resources.wood)<maxi(1,population/3):
+		action_site=_site_by_type("lumber")
+		if action_site.is_empty():
+			_report_action.text=_tr("Review timber trade","Revisar compra de madera")
+			_report_target={"kind":"market","resource":"wood","amount":maxi(1,population-int(sim.resources.wood))}
+	elif int(report.get("grain_transport_loss",0))>0:
+		action_site=_site_by_type("road")
+	elif housed<sim.households.size():
+		action_site=_site_by_type("house")
+	if not action_site.is_empty():
+		_report_action.text=_tr("Inspect: ","Revisar: ")+_site_name(action_site)
+		_report_target={"kind":"site","id":String(action_site.id)}
+	_report_action.visible=not _report_target.is_empty()
+
+func _open_report_action()->void:
+	match String(_report_target.get("kind","")):
+		"site":_open_site(String(_report_target.id))
+		"market":_open_market_review(String(_report_target.resource),int(_report_target.amount),true)
 
 func _refresh_selected() -> void:
 	if sim==null or sim.villagers.is_empty(): return
@@ -1518,6 +1785,19 @@ func _refresh_policy() -> void:
 	_tax.text="%d%%"%int(sim.policies.tax)
 	_tax_down.disabled=int(sim.policies.tax)<=0
 	_tax_up.disabled=int(sim.policies.tax)>=30
+	var policy:String=sim.budget_policy() if sim.has_method("budget_policy") else String(sim.policies.get("budget","household"))
+	_choose_metadata(_budget,policy)
+	var supported:bool=sim.has_method("treasury_reserve") and bool(sim.founding) and String(sim.economy)!="shared"
+	_budget.disabled=not supported
+	if not supported:
+		_budget_info.text=_tr("No reserve rule in this economy or legacy settlement.","Sin regla de reserva en esta economía o aldea antigua.")
+	else:
+		var reserve:int=sim.treasury_reserve()
+		_budget_info.text=_tr("Protects %d coins from automatic wages and buybacks, not your building or trade costs.","Protege %d monedas de salarios y recompras automáticas, no de tus obras o comercio.")%reserve
+		if policy=="household":_budget_info.text+=" "+_tr("No protected reserve; families paid first.","Sin reserva protegida; primero los hogares.")
+		else:_budget_info.text+=" "+_tr("Withheld pay can reduce workers’ happiness.","Retener salarios puede reducir la felicidad.")
+		_budget_info.text+="
+"+_tr("Reserve per resident: household 0, balanced 1, invest 2.","Reserva por habitante: hogares 0, equilibrada 1, inversión 2.")
 
 func _policy(key: String,value: Variant) -> void:
 	if _suppress_options or sim==null: return
@@ -1529,10 +1809,20 @@ func _refresh_trade() -> void:
 	if sim==null: return
 	var resource:=String(_trade_resource.get_item_metadata(_trade_resource.selected))
 	var count:=int(_trade_quantity.get_item_metadata(_trade_quantity.selected))
-	var price:=int({"food":2,"grain":2,"wood":3,"tools":5}[resource])
+	var price:=int(TRADE_PRICES[resource])
 	_trade_info.text="%s: %d\n%s %d → %d %s\n%s %d → %d %s"%[_tr("Stock","Existencias"),int(sim.resources[resource]),_tr("Buy","Comprar"),count,price*count,_tr("coins","monedas"),_tr("Sell","Vender"),count,(price-1)*count,_tr("coins","monedas")]
-	_buy.disabled=int(sim.resources.coins)<price*count
-	_sell.disabled=int(sim.resources[resource])<count
+	var coins:=int(sim.resources.coins)
+	var stock:=int(sim.resources[resource])
+	var stock_full:=stock+count>Simulation.MAX_RESOURCE
+	var coin_full:=coins+(price-1)*count>Simulation.MAX_RESOURCE
+	_buy.disabled=coins<price*count or stock_full
+	_sell.disabled=stock<count or coin_full
+	if stock_full:_trade_hint.text=_tr("Stock limit reached.","Límite de existencias.")
+	else:_trade_hint.text=_tr("After buy: %d coins","Tras compra: %d monedas")%(coins-price*count) if not _buy.disabled else _tr("Buy short: %d coins","Faltan para comprar: %d monedas")%(price*count-coins)
+	_trade_hint.text+=" · "
+	if coin_full:_trade_hint.text+=_tr("Coin limit reached.","Límite de monedas.")
+	else:_trade_hint.text+=_tr("After sell: %d coins","Tras venta: %d monedas")%(coins+(price-1)*count) if not _sell.disabled else _tr("Sell short: %d units","Faltan para vender: %d unidades")%(count-stock)
+	_trade_hint.add_theme_color_override("font_color",WARN if _buy.disabled and _sell.disabled else MUTED)
 
 func _trade(buy: bool) -> void:
 	var resource:=String(_trade_resource.get_item_metadata(_trade_resource.selected))

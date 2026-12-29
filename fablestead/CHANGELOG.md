@@ -1,4 +1,8 @@
 # Changelog
+## 0.6.0-prototype (code 6)
+- Civic budget tradeoff protects treasury while preserving actual household wages, unhappiness, old save behavior, and explicit purchase costs.
+- Four-step founding guide, funding and prerequisites, accurate costs/post-balances, daily ledger/chronicle.
+- Varied resident age, cloth pigment, spacing and activity cues, visible level2 detail. All existing fullscreen controls and style preserved. 19,989 compiled runtime checks pass, native Android pending.
 ## 0.5.0-prototype (code 5)
 - Full-root world map with compact resource/time HUD, action dock and contextual closable inspector.
 - HUD-safe labels, unobstructed focus, pan/pinch and pointer routing; no accidental build from inspection.

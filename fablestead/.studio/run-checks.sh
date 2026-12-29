@@ -8,6 +8,7 @@ mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
 export FABLESTEAD_V1_SIM="$ROOT/tests/fixtures/v01-sim.json"
 export FABLESTEAD_V1_SLOT="$ROOT/tests/fixtures/v01-slot.json"
+export FABLESTEAD_FIXTURES_DIR="$ROOT/tests/fixtures"
 python3 "$ROOT/.studio/resource-router.py" --root "$ROOT" --check
 python3 "$ROOT/.studio/check-adoption.py"
 cd "$ROOT"
@@ -15,6 +16,8 @@ run_isolated() {
     local test="$1"; shift
     local d; if [[ "$test" == persona_test ]]; then
         d="$(mktemp -d "$OUT/fablestead-persona-review.XXXXXX")"
+    elif [[ "$test" == ui_onboarding_pilot_test ]]; then
+        d="$(mktemp -d "$OUT/fablestead-onboarding.XXXXXX")"
     elif [[ "$test" == ui_paper_pilot_test ]]; then
         d="$(mktemp -d "$OUT/fablestead-ui-review.XXXXXX")"
     else
@@ -33,7 +36,7 @@ done
 if [[ -f "$ROOT/tests/assets_validation.gd" && -f "$ROOT/assets/studio/manifest.json" ]]; then
     run_isolated assets_validation --headless --path "$ROOT" --fixed-fps 60 --script res://tests/assets_validation.gd
 fi
-for t in "$ROOT"/tests/*_pilot_test.gd "$ROOT"/tests/persona_test.gd "$ROOT"/tests/environment_lookdev_test.gd "$ROOT"/tests/fullscreen_camera_test.gd; do
+for t in "$ROOT"/tests/*_pilot_test.gd "$ROOT"/tests/persona_test.gd "$ROOT"/tests/environment_lookdev_test.gd "$ROOT"/tests/fullscreen_camera_test.gd "$ROOT"/tests/budget_policy_test.gd; do
     [[ -f "$t" ]] || continue
     run_isolated "$(basename "$t" .gd)" --headless --path "$ROOT" --fixed-fps 60 --script "$t"
 done

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "repository": "Slavs109/little-blacksmith",
   "target_branch": "fablestead-prototype",
-  "inspected_commit": "23ec45f2d8679cf80cd17943858f020f76cbe437",
+  "inspected_commit": "43f542cd49171793b1491450ea0323dfda81ee68",
   "mode": "godot",
   "markers": [
     "project.godot",
@@ -19,13 +19,13 @@
     "playtest",
     "ui"
   ],
-  "default_task": "ui",
+  "default_task": "playtest",
   "resource_allowlist": [
     "godotengine/godot",
     "gamedev-skills/awesome-gamedev-agent-skills"
   ],
-  "scenario": "Fullscreen world on same 0.4 seed at 1280\u00d7720 and 1600\u00d7720; actual plot tap, drawer open/close, pan/pinch, build, settings/dilemma, save/reload.",
-  "acceptance": "Full viewport map behind bounded overlays; default panel closed, active controls still accessible, touch safe, same art/simulation/save, matched native visuals, Android device separate.",
+  "scenario": "0.5\u21920.6 fixed-seed founding, household/public liquidity, milestones, visible villagers, fullscreen panel, exact saves; compare nine economy/difficulty cases and actual native desktop captures.",
+  "acceptance": "Meaningful civic tradeoff, conservation, no saved resource change, actionable real management feedback, grounded presentation, no style/user input regression.",
   "native_test": "Run existing 0.2 Godot simulation, founding, UI, audio, legacy migration, asset and new persona/motion tests; Android device remains gated.",
   "art_boundary": "Approved 2D/2.5D isometric paper-craft; do not apply 3D chibi or unlicensed models. Existing draft sprites owner-only; public fallback stays runnable. No mass production before stage gates."
 }
