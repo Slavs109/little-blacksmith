@@ -1,3 +1,13 @@
+# Fablestead Rebuild 0.2 — evidence and gate status
+
+The prior 0.1 evidence below is retained as historical evidence. Current 0.2 signed internal APK 52,016,363 bytes, SHA256 e6d55ea77b6f8796ba31e608d7f51965ecfb59b8c7f87611ba85cf5becd00ef4, same package and dedicated internal signer, code2.
+
+- Fresh source 1,268 checks / 0 failures; 221 recovery/save, 48 second-charter and 18 recovery UI checks added, plus 981 existing.
+- Independent recovery agent verified nine six-farm openers across three seeds and all difficulties, after waiting 60 seconds; all recovered through actual lumber/bakery and kept all six settlers for 240 further seconds. Independent technical agent checked 8,640 randomized valid-save roundtrips across 24 seeds / three difficulties on P0 repair; no rejection, terminal cancellation issue caught and repaired in final source.
+- Reproduced day6 charter on seeds 7, 23 and 47 with true paid upgrades/production and defense strength2, validated later raid requirement and compatible legacy migration.
+- Exact signed APK extracted compiled runtime 1,218 checks / 0 failures (source-only 50 raw asset checks excluded), CRC154, both ABIs ELF and ZIP 16KiB, v2/v3 signing, no requested permissions. Native real touch/render 226 checks at 1280×720 and 1600×720, 20 actual screenshots including relief, cancelled construction confirmation, village-charter ledger and Spanish settings. Final render uses intentional dummy audio in desktop software renderer; not phone audio evidence.
+- No human/device playtest or production certification; real Android, Maestro, device performance and owner stage approval outstanding. 0.2 remains an internal prototype.
+
 # Fablestead Rebuild 0.1 prototype — evidence
 Independently authored fresh native Godot 4.8 project, not an old Fablestead reskin. Separate Android package com.slavs109.fablestead.rebuild, version 0.1.0-rebuild code1, 52,012,267 bytes, SHA-256 8fab4129047f939bf7ffe8e61fc11fcb8e27d88bbbe488efc6557d8e00e7c692; original Fablestead package unchanged, separate user data. Signed v2/v3 internal same dedicated Fablestead certificate e6e07aa18b67d098d1cde4d33075235a06be291823986a9a032d9b36abbc182f. CRC154 entries, no requested permissions, arm64/x86_64 16KiB ZIP/ELF alignment. Publisher toolchain checksummed, no paid build service. No tests, credentials, authoring scenes or protected music included.
 ## Actual completed gameplay

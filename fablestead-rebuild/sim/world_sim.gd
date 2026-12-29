@@ -40,12 +40,14 @@ var protected_once:bool=false
 var last_raid:Dictionary={}
 var last_report:Dictionary={}
 var _dirty_jobs:bool=true
+var last_relief_day:int=-2
+var prosperity_claimed:bool=false
 
 func initialize(world_seed:int=7,difficulty_mode:String="normal")->void:
 	seed=clampi(world_seed,-2147483648,2147483647)
 	difficulty=difficulty_mode if difficulty_mode in DIFFICULTIES else "normal"
-	protected_once=false;last_raid.clear()
-	day=1;clock=0.0;elapsed=0;accumulator=0.0;goal_celebrated=false
+	protected_once=false;last_raid.clear();last_relief_day=-2
+	day=1;clock=0.0;elapsed=0;accumulator=0.0;goal_celebrated=false;prosperity_claimed=false
 	resources={"food":18,"wood":34,"stone":18,"grain":0,"coins":12}
 	tiles=_terrain(seed)
 	buildings.clear();villagers.clear();events.clear();last_report.clear()
@@ -75,6 +77,64 @@ func _terrain(world_seed:int)->Array[Dictionary]:
 func _building(kind:String,x:int,y:int,id:int,finished:bool=false)->Dictionary:
 	var spec:Dictionary=TYPES[kind]
 	return {"id":id,"type":kind,"x":x,"y":y,"width":spec.width,"height":spec.height,"level":1,"progress":1.0 if finished else 0.0,"complete":finished,"workers":0,"capacity":spec.capacity,"build_left":0 if finished else int(spec.build_seconds),"upgrading":false}
+
+func living_count()->int:
+	var count:=0
+	for v in villagers:
+		if v.alive:count+=1
+	return count
+
+func defeated()->bool:return living_count()==0
+
+# A last-resort supply wagon is deliberately limited to genuinely stranded
+# economies. It restores enough working stock to establish basic production,
+# not an endlessly farmable reward for already self-sufficient villages.
+func recovery_quote()->Dictionary:
+	if defeated() or day-last_relief_day<2:return {}
+	var pending_lumber:=false
+	var pending_quarry:=false
+	var pending_food:=false
+	for b in buildings:
+		pending_lumber=pending_lumber or b.type=="lumber"
+		pending_quarry=pending_quarry or b.type=="quarry"
+		pending_food=pending_food or b.type=="bakery"
+	var aid:Dictionary={}
+	if not pending_lumber and resources.wood<6:aid.wood=6-int(resources.wood)
+	if not pending_quarry and resources.stone<2:aid.stone=2-int(resources.stone)
+	# Food aid stabilizes a stranded village only while there is no bakery.
+	if not pending_food and resources.food<3:aid.food=6-int(resources.food)
+	return aid
+
+func request_recovery()->bool:
+	var offer:=recovery_quote()
+	if offer.is_empty():return false
+	for key in offer:_add_stock(key,int(offer[key]))
+	last_relief_day=day
+	_event("Emergency supplies","A relief wagon delivered essential food or materials. Establish production before the next shortage.")
+	return true
+
+# Only unfinished construction can be cancelled. Stable contiguous identifiers
+# are retained for the existing save format and remapped atomically.
+func cancellation_quote(id:int)->Dictionary:
+	if defeated() or id<=0 or id>=buildings.size() or buildings[id].complete:return {}
+	return TYPES[buildings[id].type].cost.duplicate(true)
+
+func cancel_construction(id:int)->bool:
+	var refund:=cancellation_quote(id)
+	if refund.is_empty():return false
+	var title:String=TYPES[buildings[id].type].title
+	buildings.remove_at(id)
+	for i in range(id,buildings.size()):buildings[i].id=i
+	for v in villagers:
+		if v.work_id==id:
+			v.work_id=-1;v.work_ticks=0
+			if v.alive:v.state="Idle"
+		elif v.work_id>id:v.work_id-=1
+		if v.home_id>id:v.home_id-=1
+	_assign_jobs()
+	for good in refund:_add_stock(good,int(refund[good]))
+	_event("Construction cancelled",title+" materials returned up to storage capacity.")
+	return true
 
 func catalog()->Array[Dictionary]:
 	var rows:Array[Dictionary]=[]
@@ -151,6 +211,7 @@ func _path(start:Vector2i,targets:Array[Vector2i],extra:Rect2i=Rect2i())->Array[
 	return reversed
 
 func placement_reason(kind:String,x:int,y:int)->String:
+	if defeated():return "Settlement lost; start a new world"
 	if kind=="camp" or not TYPES.has(kind):return "Unknown building"
 	if buildings.size()>=MAX_BUILDINGS:return "Village is full"
 	var spec:Dictionary=TYPES[kind]
@@ -186,7 +247,7 @@ func place(kind:String,x:int,y:int)->bool:
 	return true
 
 func building_upgrade(id:int)->Dictionary:
-	if id<=0 or id>=buildings.size():return {}
+	if defeated() or id<=0 or id>=buildings.size():return {}
 	var b=buildings[id]
 	var cost={"wood":5,"stone":3,"coins":4}
 	var detail=String({"house":"More comfortable recovery and room for two extra settlers.","storehouse":"Double this storehouse storage bonus.","guard_post":"Double this post’s defensive strength."}.get(b.type,"Increase production or sale yield."))
@@ -240,6 +301,34 @@ func objective()->Dictionary:
 	if goal_celebrated:recommendation="";hint="Hamlet established. Keep growing and defend future raids."
 	return {"title":"A thriving hamlet","detail":"Finish a field, bakery and cottage. Stock 20 food and repel a threat.","current":5 if goal_celebrated else int(built_field)+int(built_bakery)+int(built_home)+int(fed)+int(protected_once),"target":5,"complete":completed,"claimed":goal_celebrated,"type":recommendation,"hint":hint}
 
+func planned_guard_strength()->int:
+	var levels:Array[int]=[]
+	for b in buildings:
+		if b.type=="guard_post" and b.complete and not b.upgrading:levels.append(int(b.level))
+	levels.sort();levels.reverse()
+	var total:=0
+	for i in mini(living_count(),levels.size()):total+=levels[i]
+	return total
+
+func prosperity()->Dictionary:
+	var requirements:Dictionary={
+		"quarry":_count_complete("quarry")>0,
+		"market":_count_complete("market")>0,
+		"storehouse":_count_complete("storehouse")>0,
+		"food":resources.food>=30,
+		"defense":planned_guard_strength()>=2,
+		"survived":not last_raid.is_empty() and last_raid.day>=6 and last_raid.protected
+	}
+	var progress:=0
+	for value in requirements.values():progress+=int(value)
+	return {"current":requirements.size() if prosperity_claimed else progress,"target":requirements.size(),"requirements":requirements,"claimed":prosperity_claimed}
+
+func raid_requirement(raid_day:int)->int:
+	var start:=2 if difficulty=="hard" else 1
+	var escalation:=maxi(0,(raid_day-3)/6)
+	if difficulty=="normal" and raid_day>=6:escalation=maxi(1,escalation)
+	return mini(4,start+escalation)
+
 func _guard_strength()->int:
 	var strength=0
 	for v in villagers:
@@ -252,18 +341,19 @@ func _guard_strength()->int:
 func threat_status()->Dictionary:
 	var next_day=day+(3-day%3)%3
 	if day%3==0 and clock>=36.0:next_day+=3
-	var required=2 if difficulty=="hard" else 1
+	var required=raid_requirement(next_day)
 	var strength=_guard_strength()
-	return {"day":next_day,"clock":36.0,"seconds":(next_day-day)*DAY_SECONDS+36-int(clock),"required":required,"strength":strength,"ready":strength>=required,"last_raid":last_raid.duplicate(true),"protected_once":protected_once}
+	return {"day":next_day,"clock":36.0,"seconds":(next_day-day)*DAY_SECONDS+36-int(clock),"required":required,"strength":strength,"planned":planned_guard_strength(),"ready":strength>=required,"last_raid":last_raid.duplicate(true),"protected_once":protected_once}
 
 func _resolve_raid()->void:
 	var strength=_guard_strength()
-	var required=2 if difficulty=="hard" else 1
+	var required=raid_requirement(day)
 	var protected=strength>=required
 	var loss={"food":0,"wood":0,"coins":0}
 	if protected:
 		protected_once=true
-		_event("Threat repelled","The staffed watch post protected the village supplies.")
+		var reward:=_add_stock("coins",required*2)
+		_event("Threat repelled","The staffed watch posts protected supplies and earned %d coins."%reward)
 	else:
 		var impact=2 if difficulty=="easy" else (6 if difficulty=="hard" else 4)
 		if strength>0:impact=maxi(1,impact/2)
@@ -271,16 +361,19 @@ func _resolve_raid()->void:
 			var amount=impact/2 if key=="coins" else impact
 			loss[key]=mini(amount,int(resources[key]));resources[key]-=loss[key]
 		_event("Raid damage","The village lost %d food, %d wood and %d coins."%[loss.food,loss.wood,loss.coins])
-	last_raid={"day":day,"strength":strength,"required":required,"protected":protected,"loss":loss}
+	last_raid={"day":day,"strength":strength,"required":required,"protected":protected,"loss":loss,"rules":2}
 
 func tick(seconds:float=1.0)->Array[Dictionary]:
 	var reports:Array[Dictionary]=[]
-	if not is_finite(seconds) or seconds<0 or seconds>DAY_SECONDS*5:return reports
+	if defeated() or not is_finite(seconds) or seconds<0 or seconds>DAY_SECONDS*5:return reports
 	accumulator+=seconds
 	while accumulator>=1.0:
 		accumulator-=1.0
 		var report=_second()
 		if not report.is_empty():reports.append(report)
+		if defeated():
+			accumulator=0.0
+			break
 	return reports
 
 func step_day()->void:
@@ -291,20 +384,33 @@ func _assign_jobs()->void:
 	var jobs:Array[int]=[]
 	# Guards take a real defensive shift on raid days, trading away production labour.
 	if day%3==0:
+		var guard_posts:Array[Dictionary]=[]
 		for b in buildings:
-			if b.type=="guard_post" and b.complete and not b.upgrading:jobs.append(b.id)
+			if b.type=="guard_post" and b.complete and not b.upgrading:guard_posts.append(b)
+		guard_posts.sort_custom(func(a,b):return a.level>b.level if a.level!=b.level else a.id<b.id)
+		var coverage:=0
+		for b in guard_posts:
+			if coverage>=raid_requirement(day):break
+			jobs.append(b.id);coverage+=int(b.level)
 	for b in buildings:
 		b.workers=0
 		if not b.complete or b.upgrading:jobs.append(b.id)
-	# Every completed production site gets one slot before assigning extra farmers.
+	# Essential supply chains must not be starved by duplicate buildings.
+	# Give each production category one worker first, then remaining sites and
+	# final field slots. Construction/raid shifts still consume real labour.
+	var first_sites:Dictionary={}
 	for kind in ["farm","bakery","lumber","quarry","market"]:
 		for b in buildings:
-			if b.type==kind and b.complete and not b.upgrading:jobs.append(b.id)
+			if b.type==kind and b.complete and not b.upgrading:
+				jobs.append(b.id);first_sites[b.id]=true;break
+	for kind in ["farm","bakery","lumber","quarry","market"]:
+		for b in buildings:
+			if b.type==kind and b.complete and not b.upgrading and not first_sites.has(b.id):jobs.append(b.id)
 	for b in buildings:
 		if b.type=="farm" and b.complete and not b.upgrading:jobs.append(b.id)
 	var index=0
 	for v in villagers:
-		if not v.alive:v.work_id=-1;continue
+		if not v.alive:v.work_id=-1;v.work_ticks=0;continue
 		var new_id=jobs[index] if index<jobs.size() else -1
 		if new_id!=v.work_id:v.work_ticks=0
 		v.work_id=new_id
@@ -410,13 +516,20 @@ func _second()->Dictionary:
 				v.hunger=mini(100,int(v.hunger)+35);hungry+=1
 				if v.hunger>=65:v.health=maxi(0,int(v.health)-15)
 			if v.health==0:
-				v.alive=false;v.state="Deceased";v.work_id=-1;_dirty_jobs=true
+				v.alive=false;v.state="Deceased";v.work_id=-1;v.work_ticks=0;_dirty_jobs=true
 		if hungry>0:_event("Food shortage","%d settlers missed a meal."%hungry)
+		if defeated():_event("Settlement lost","All settlers have died. Start a new world to try again.")
 		report={"day":day-1,"fed":fed,"hungry":hungry,"resources":resources.duplicate()}
 		last_report=report.duplicate(true)
 	if objective().complete and not goal_celebrated:
 		goal_celebrated=true
 		_event("Hamlet founded","Your village has food, homes and a working bakery!")
+	if goal_celebrated and not prosperity_claimed:
+		var milestone:=prosperity()
+		if milestone.current==milestone.target:
+			prosperity_claimed=true
+			_add_stock("coins",20)
+			_event("Village charter","The settlement prospered through its second defense. Charter earned and 20 coins awarded.")
 	return report
 
 func _event(title:String,detail:String)->void:
@@ -424,7 +537,7 @@ func _event(title:String,detail:String)->void:
 	if events.size()>24:events.pop_front()
 
 func snapshot()->Dictionary:
-	return {"version":SAVE_VERSION,"seed":seed,"difficulty":difficulty,"protected_once":protected_once,"last_raid":last_raid.duplicate(true),"day":day,"clock":clock,"elapsed":elapsed,"accumulator":accumulator,"resources":resources.duplicate(true),"buildings":buildings.duplicate(true),"villagers":villagers.duplicate(true),"events":events.duplicate(true),"goal_celebrated":goal_celebrated,"last_report":last_report.duplicate(true),"dirty_jobs":_dirty_jobs}
+	return {"version":SAVE_VERSION,"seed":seed,"difficulty":difficulty,"protected_once":protected_once,"last_raid":last_raid.duplicate(true),"day":day,"clock":clock,"elapsed":elapsed,"accumulator":accumulator,"resources":resources.duplicate(true),"buildings":buildings.duplicate(true),"villagers":villagers.duplicate(true),"events":events.duplicate(true),"goal_celebrated":goal_celebrated,"last_report":last_report.duplicate(true),"dirty_jobs":_dirty_jobs,"last_relief_day":last_relief_day,"prosperity_claimed":prosperity_claimed}
 
 func _int_ok(v:Variant,lo:int,hi:int)->bool:
 	return typeof(v) in [TYPE_INT,TYPE_FLOAT] and is_finite(float(v)) and floor(float(v))==float(v) and v>=lo and v<=hi
@@ -443,15 +556,23 @@ func restore(data:Dictionary)->bool:
 	if typeof(data.get("villagers"))!=TYPE_ARRAY or data.villagers.size()!=NAMES.size():return false
 	if typeof(data.get("events"))!=TYPE_ARRAY or data.events.size()>24 or typeof(data.get("goal_celebrated"))!=TYPE_BOOL or typeof(data.get("dirty_jobs"))!=TYPE_BOOL:return false
 	if typeof(data.get("last_report"))!=TYPE_DICTIONARY:return false
+	if not _int_ok(data.get("last_relief_day",-2),-2,int(data.day)):return false
+	if typeof(data.get("prosperity_claimed",false))!=TYPE_BOOL or data.get("prosperity_claimed",false) and not data.goal_celebrated:return false
 	if not data.last_report.is_empty():
 		if not _int_ok(data.last_report.get("day"),1,int(data.day)) or not _int_ok(data.last_report.get("fed"),0,6) or not _int_ok(data.last_report.get("hungry"),0,6) or typeof(data.last_report.get("resources"))!=TYPE_DICTIONARY:return false
 		for key in GOODS:
 			if not _int_ok(data.last_report.resources.get(key),0,100000):return false
 	if not data.last_raid.is_empty():
 		var raid=data.last_raid
-		if not _int_ok(raid.get("day"),3,int(data.day)) or int(raid.day)%3!=0 or not _int_ok(raid.get("strength"),0,12) or not _int_ok(raid.get("required"),1,2) or typeof(raid.get("protected"))!=TYPE_BOOL or typeof(raid.get("loss"))!=TYPE_DICTIONARY:return false
+		if not _int_ok(raid.get("day"),3,int(data.day)) or int(raid.day)%3!=0 or not _int_ok(raid.get("strength"),0,12) or not _int_ok(raid.get("required"),1,4) or typeof(raid.get("protected"))!=TYPE_BOOL or typeof(raid.get("loss"))!=TYPE_DICTIONARY:return false
 		if raid.day==data.day and data.clock<36:return false
-		if raid.required!=(2 if data.difficulty=="hard" else 1) or raid.protected!=(raid.strength>=raid.required):return false
+		var expected:int=2 if data.difficulty=="hard" else 1
+		if raid.get("rules",1)==2:
+			var escalation:=maxi(0,(int(raid.day)-3)/6)
+			if data.difficulty=="normal" and raid.day>=6:escalation=maxi(1,escalation)
+			expected=mini(4,expected+escalation)
+		elif raid.get("rules",1)!=1:return false
+		if raid.required!=expected or raid.protected!=(raid.strength>=raid.required):return false
 		for key in ["food","wood","coins"]:
 			if not _int_ok(raid.loss.get(key),0,6) or raid.protected and raid.loss[key]!=0:return false
 		if raid.protected and not data.protected_once:return false
@@ -498,6 +619,12 @@ func restore(data:Dictionary)->bool:
 		for key in ["energy","hunger","health"]:
 			if not _int_ok(v.get(key),0,100):return false
 		if (v.health==0)==v.alive:return false
+		if (v.state=="Deceased")==bool(v.alive):return false
+		if not v.alive and v.work_id!=-1:return false
+		if v.work_id>=0:
+			var workplace=data.buildings[int(v.work_id)]
+			if workplace.complete and not workplace.upgrading and workplace.type not in ["farm","bakery","lumber","quarry","market","guard_post"]:return false
+		if v.alive and v.state=="Working":return false
 	for e in data.events:
 		if typeof(e)!=TYPE_DICTIONARY or not _int_ok(e.get("day"),1,int(data.day)) or typeof(e.get("title"))!=TYPE_STRING or typeof(e.get("detail"))!=TYPE_STRING or e.title.length()>100 or e.detail.length()>300:return false
 	# Validate geometry and actual access paths using temporary model, not live state.
@@ -519,6 +646,8 @@ func restore(data:Dictionary)->bool:
 		if b.type=="lumber" and not probe._has_terrain_near(int(b.x),int(b.y),int(b.width),int(b.height),"forest"):return false
 		if b.type=="quarry" and not probe._has_terrain_near(int(b.x),int(b.y),int(b.width),int(b.height),"rock"):return false
 		if not data.dirty_jobs and int(b.workers)!=int(expected_workers.get(int(b.id),0)):return false
+		var job_cap:int=1 if not b.complete or b.upgrading else (int(b.capacity) if b.type in ["farm","bakery","lumber","quarry","market","guard_post"] else 0)
+		if not data.dirty_jobs and int(expected_workers.get(int(b.id),0))>job_cap:return false
 		if int(expected_home.get(int(b.id),0))>int(b.capacity):return false
 	if data.goal_celebrated:
 		for kind in ["house","farm","bakery"]:
@@ -527,6 +656,7 @@ func restore(data:Dictionary)->bool:
 	seed=int(data.seed);difficulty=data.difficulty;protected_once=data.protected_once;last_raid=data.last_raid.duplicate(true)
 	if not last_raid.is_empty():
 		for key in ["day","strength","required"]:last_raid[key]=int(last_raid[key])
+		if last_raid.has("rules"):last_raid.rules=int(last_raid.rules)
 		for key in ["food","wood","coins"]:last_raid.loss[key]=int(last_raid.loss[key])
 	day=int(data.day);clock=float(data.clock);elapsed=int(data.elapsed);accumulator=float(data.accumulator)
 	tiles=temp
@@ -548,4 +678,6 @@ func restore(data:Dictionary)->bool:
 		if typeof(last_report.get("resources"))==TYPE_DICTIONARY:
 			for key in GOODS:last_report.resources[key]=int(last_report.resources.get(key,0))
 	_dirty_jobs=data.dirty_jobs
+	last_relief_day=int(data.get("last_relief_day",-2))
+	prosperity_claimed=bool(data.get("prosperity_claimed",false))
 	return true
