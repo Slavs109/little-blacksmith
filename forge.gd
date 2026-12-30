@@ -14,12 +14,15 @@ var info: Label
 var picker: OptionButton
 var upgrade_button: Button
 const SAVE = "user://forge.json"
+var save_path := SAVE
 func _ready():
-	var file = FileAccess.open(SAVE, FileAccess.READ)
+	var file = FileAccess.open(save_path, FileAccess.READ)
 	if file:
 		var data = JSON.parse_string(file.get_as_text())
 		if data is Dictionary:
 			economy.restore(data)
+			if data.get("craft") is Dictionary:
+				restore_craft(data.craft)
 	var bg = ColorRect.new()
 	bg.color = Color("#241c19")
 	add_child(bg)
@@ -41,6 +44,7 @@ func _ready():
 	picker = OptionButton.new()
 	for row in economy.recipes():
 		picker.add_item("%s — %d G (Lv %d)" % [row.name,row.cost,row.level],row.id)
+	picker.select(recipe)
 	picker.item_selected.connect(func(index): recipe = picker.get_item_id(index); refresh())
 	panel.add_child(picker)
 	status = Label.new()
@@ -92,12 +96,46 @@ func advance():
 			economy.sell(item)
 			item = {}
 			stage = 0
-			save_game()
+			hits = 0
+			score = 0.0
+	save_game()
 	refresh()
+func restore_craft(data: Dictionary):
+	var saved_stage = data.get("stage", 0)
+	var saved_recipe = data.get("recipe", 0)
+	var saved_hits = data.get("hits", 0)
+	var saved_score = data.get("score", 0.0)
+	if not (saved_stage is int or saved_stage is float) or not (saved_recipe is int or saved_recipe is float):
+		return
+	if not (saved_hits is int or saved_hits is float) or not (saved_score is int or saved_score is float):
+		return
+	if not is_finite(float(saved_score)) or int(saved_stage) < 0 or int(saved_stage) > 5:
+		return
+	if int(saved_recipe) < 0 or int(saved_recipe) >= economy.recipes().size():
+		return
+	var saved_item = data.get("item", {})
+	if int(saved_stage) == 5 and (not saved_item is Dictionary or not saved_item.has("value")):
+		return
+	stage = int(saved_stage)
+	recipe = int(saved_recipe)
+	hits = clampi(int(saved_hits), 0, 5)
+	score = clampf(float(saved_score), 0.0, 800.0)
+	item = saved_item.duplicate(true) if stage == 5 and saved_item is Dictionary else {}
+
 func save_game():
-	var file = FileAccess.open(SAVE,FileAccess.WRITE)
-	if file:
-		file.store_string(JSON.stringify(economy.snapshot()))
+	var snapshot = economy.snapshot()
+	snapshot["craft"] = {"stage": stage, "recipe": recipe, "hits": hits, "score": score, "item": item}
+	var temporary = save_path + ".tmp"
+	var file = FileAccess.open(temporary, FileAccess.WRITE)
+	if not file:
+		push_error("Could not write forge save")
+		return
+	file.store_string(JSON.stringify(snapshot))
+	file.flush()
+	file.close()
+	var result = DirAccess.rename_absolute(temporary, save_path)
+	if result != OK:
+		push_error("Could not replace forge save: " + error_string(result))
 func refresh():
 	var row = economy.recipes()[recipe]
 	info.text = "Gold: %d | Level: %d | XP: %d" % [economy.gold,economy.level(),economy.xp]

@@ -17,6 +17,8 @@ jobs:
         run: godot --headless --editor --path . --import
       - name: Economy regression
         run: godot --headless --path . --script res://tests/economy_test.gd
+      - name: Crafting resume regression
+        run: godot --headless --path . --script res://tests/pilot_resume_test.gd
       - name: Scene startup smoke test
         run: |
           godot --headless --path . --quit-after 120 > startup.log 2>&1

@@ -1,6 +1,7 @@
 config_version=5
 [application]
 config/name="Little Blacksmith"
+config/icon="res://forge-icon.svg"
 run/main_scene="res://main.tscn"
 [display]
 window/size/viewport_width=960
@@ -10,3 +11,5 @@ window/handheld/orientation=0
 [rendering]
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+
+textures/vram_compression/import_etc2_astc=true
